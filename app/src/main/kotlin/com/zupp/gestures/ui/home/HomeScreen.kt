@@ -139,6 +139,7 @@ fun HomeScreen(
     onOpenDrawer: () -> Unit,
     onEditDock: () -> Unit,
     onFixSetup: () -> Unit,
+    onFixAccessibility: () -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
     onFolderSwipe: () -> Unit,
     onHomeGesture: (GestureId) -> Unit,
@@ -381,7 +382,9 @@ fun HomeScreen(
                                 Column(modifier = Modifier.fillMaxSize()) {
                                     HomeClockBlock(
                                         needsSetup = state.needsSetup,
+                                        needsAccessibility = state.needsAccessibility,
                                         onFixSetup = onFixSetup,
+                                        onFixAccessibility = onFixAccessibility,
                                         modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                                     )
                                     Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp)) {
@@ -602,7 +605,9 @@ private fun PaneChip(text: String, onClick: () -> Unit) {
 @Composable
 private fun HomeClockBlock(
     needsSetup: Boolean,
+    needsAccessibility: Boolean,
     onFixSetup: () -> Unit,
+    onFixAccessibility: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -676,6 +681,46 @@ private fun HomeClockBlock(
                 ) {
                     Text(
                         text = "Set default",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ZuppColors.OnAccent,
+                        maxLines = 1,
+                    )
+                }
+            }
+        }
+        if (needsAccessibility) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(ZuppColors.Accent.copy(alpha = 0.12f))
+                    .border(1.dp, ZuppColors.Accent.copy(alpha = 0.40f), RoundedCornerShape(22.dp))
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Gesture actions are off",
+                        style = MaterialTheme.typography.titleSmall,
+                        color = ZuppColors.Text,
+                    )
+                    Text(
+                        text = "Turn on Accessibility for lock, recents, notifications and quick settings.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ZuppColors.Muted,
+                    )
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(ZuppColors.Accent)
+                        .clickable(onClick = onFixAccessibility)
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                ) {
+                    Text(
+                        text = "Enable",
                         style = MaterialTheme.typography.labelLarge,
                         color = ZuppColors.OnAccent,
                         maxLines = 1,

@@ -59,6 +59,49 @@ object PermissionChecker {
         launch(context, Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
     }
 
+    /** True when WRITE_SECURE_SETTINGS was granted (adb/root), enabling automatic restore. */
+    fun canAutoEnableAccessibility(context: Context): Boolean = try {
+        context.checkSelfPermission(android.Manifest.permission.WRITE_SECURE_SETTINGS) ==
+            PackageManager.PERMISSION_GRANTED
+    } catch (_: Exception) {
+        false
+    }
+
+    /**
+     * Restores Zupp's accessibility service in Settings.Secure when WRITE_SECURE_SETTINGS has
+     * been granted (e.g. via `adb shell pm grant`). Normal installs fall back to the banner /
+     * Settings toggle because Android forbids apps from enabling accessibility themselves.
+     */
+    fun tryAutoEnableAccessibility(context: Context): Boolean {
+        if (isAccessibilityEnabled(context)) return true
+        if (!canAutoEnableAccessibility(context)) return false
+        return try {
+            val component = ComponentName(context, ZuppAccessibilityService::class.java)
+            val flatten = component.flattenToString()
+            val current = Settings.Secure.getString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ).orEmpty()
+            val parts = current.split(':').filter { it.isNotBlank() }.toMutableList()
+            if (parts.none { ComponentName.unflattenFromString(it) == component }) {
+                parts.add(flatten)
+            }
+            Settings.Secure.putString(
+                context.contentResolver,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                parts.joinToString(":"),
+            )
+            Settings.Secure.putInt(
+                context.contentResolver,
+                Settings.Secure.ACCESSIBILITY_ENABLED,
+                1,
+            )
+            isAccessibilityEnabled(context)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     /** System "Home app" chooser (works whether or not Zupp is currently the default). */
     fun openHomeSettings(context: Context) {
         launch(context, Intent(Settings.ACTION_HOME_SETTINGS))

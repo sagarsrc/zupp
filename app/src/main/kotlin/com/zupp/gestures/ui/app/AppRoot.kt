@@ -185,9 +185,15 @@ fun AppRoot(settings: SettingsRepository) {
 
     fun refreshPermissions() {
         isDefaultLauncher = PermissionChecker.isDefaultLauncher(context)
+        if (!PermissionChecker.isAccessibilityEnabled(context)) {
+            // Restores the service automatically when WRITE_SECURE_SETTINGS is granted (adb).
+            PermissionChecker.tryAutoEnableAccessibility(context)
+        }
         isAccessibilityEnabled = PermissionChecker.isAccessibilityEnabled(context)
         isNotificationAccessGranted = PermissionChecker.isNotificationAccessGranted(context)
     }
+
+    LaunchedEffect(Unit) { refreshPermissions() }
 
     fun resetToHome() {
         screen = Screen.HOME
@@ -584,6 +590,7 @@ fun AppRoot(settings: SettingsRepository) {
                         dockVisible = dockVisible,
                         hapticsEnabled = hapticsEnabled,
                         needsSetup = !isDefaultLauncher,
+                        needsAccessibility = !isAccessibilityEnabled,
                         boundGestures = bindings,
                         themedIcons = themedIcons,
                         showBadges = showBadges,
@@ -637,6 +644,10 @@ fun AppRoot(settings: SettingsRepository) {
                     onFixSetup = {
                         refreshPermissions()
                         PermissionChecker.requestDefaultLauncher(context)
+                    },
+                    onFixAccessibility = {
+                        refreshPermissions()
+                        PermissionChecker.openAccessibilitySettings(context)
                     },
                     onIconSwipe = { gesture, _ -> executeGesture(gesture) },
                     onFolderSwipe = { executeGesture(GestureId.FOLDER_SWIPE) },

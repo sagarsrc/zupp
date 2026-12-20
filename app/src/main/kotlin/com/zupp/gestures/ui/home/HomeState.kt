@@ -12,6 +12,7 @@ data class HomeState(
     val hint: String = "",
     /** True while Zupp is not the device's default home app. */
     val needsSetup: Boolean = false,
+    val needsAccessibility: Boolean = false,
     /** Bound gestures, exposed to accessibility services as custom actions. */
     val boundGestures: Map<GestureId, ActionSpec> = emptyMap(),
     /** Render monochrome icons tinted when available. */
