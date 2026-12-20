@@ -18,6 +18,9 @@ android {
 
     buildTypes {
         release {
+            // Signed with the debug keystore so it can be installed directly on a device for
+            // real (non-debuggable, R8-optimized) performance testing.
+            signingConfig = signingConfigs.getByName("debug")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(

@@ -1,7 +1,7 @@
 package com.zupp.gestures.ui.onboarding
 
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -19,6 +19,7 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccessibilityNew
@@ -33,6 +34,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -42,8 +44,10 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.zupp.gestures.ui.components.GhostButton
+import com.zupp.gestures.R
 import com.zupp.gestures.ui.components.GlassCard
 import com.zupp.gestures.ui.components.IconBadge
 import com.zupp.gestures.ui.components.PrimaryButton
@@ -83,13 +87,14 @@ fun OnboardingScreen(
                     0 -> SetupPage(actions = {
                         PrimaryButton("Get started", next, Modifier.fillMaxWidth())
                     }) {
-                        SwipeIllustration()
-                        Text(
-                            "Zupp",
-                            modifier = Modifier.semantics { heading() },
-                            style = MaterialTheme.typography.displayLarge,
-                            color = ZuppColors.Text,
+                        Image(
+                            painter = painterResource(id = R.drawable.ic_zupp_logo),
+                            contentDescription = "Zupp",
+                            modifier = Modifier
+                                .size(84.dp)
+                                .clip(RoundedCornerShape(22.dp)),
                         )
+                        Spacer(Modifier.height(8.dp))
                         Text(
                             "Your home screen, all gestures.",
                             style = MaterialTheme.typography.headlineSmall,
@@ -309,28 +314,5 @@ private fun PageIndicator(current: Int, count: Int) {
                     .background(if (selected) ZuppColors.Accent else ZuppColors.Muted, CircleShape),
             )
         }
-    }
-}
-
-@Composable
-private fun SwipeIllustration() {
-    Canvas(Modifier.fillMaxWidth().height(180.dp)) {
-        val radius = size.minDimension * 0.45f
-        val origin = Offset(radius, center.y)
-        repeat(5) { index ->
-            val r = radius * (1f - index * 0.16f)
-            drawArc(
-                color = ZuppColors.Accent.copy(alpha = 1f - index * 0.2f),
-                startAngle = 90f,
-                sweepAngle = -180f,
-                useCenter = false,
-                topLeft = origin - Offset(r, r),
-                size = Size(2f * r, 2f * r),
-                style = Stroke(width = 3.dp.toPx(), cap = StrokeCap.Round),
-            )
-        }
-        val tip = origin - Offset(0f, radius)
-        drawCircle(ZuppColors.Accent, 7.dp.toPx(), tip)
-        drawCircle(ZuppColors.Accent.copy(alpha = 0.18f), 14.dp.toPx(), tip)
     }
 }

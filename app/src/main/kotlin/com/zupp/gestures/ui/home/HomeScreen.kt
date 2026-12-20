@@ -1,19 +1,20 @@
 package com.zupp.gestures.ui.home
 
+
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -25,13 +26,16 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -42,20 +46,25 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -65,9 +74,12 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.zupp.gestures.core.gesture.GestureView
+import com.zupp.gestures.R
 import com.zupp.gestures.core.model.GestureId
 import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.data.HomeItem
@@ -78,11 +90,16 @@ import com.zupp.gestures.ui.theme.ZuppColors
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.time.temporal.ChronoUnit
+import kotlin.math.abs
+import kotlin.math.ceil
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 /**
  * Home area. Pane model (left → right): Groups (pane 0) · Home (pane 1, always decluttered) ·
- * optional extra panes (2..pages.size) · App drawer (rendered by AppRoot as the rightmost pane).
+ * optional extra panes (2..pages.size) · App drawer (passed in as the strip's last slot).
  */
 @Composable
 fun HomeScreen(
@@ -96,6 +113,7 @@ fun HomeScreen(
     onPaneChange: (Int) -> Unit,
     onAddPane: () -> Unit,
     onRemovePane: (Int) -> Unit,
+    pagingEnabled: Boolean,
     onSetSection: (String, String?) -> Unit,
     onAddSection: (String) -> Unit,
     onRemoveSection: (String) -> Unit,
@@ -110,13 +128,19 @@ fun HomeScreen(
     onIconSwipe: (GestureId, AppInfo) -> Unit,
     onFolderSwipe: () -> Unit,
     onHomeGesture: (GestureId) -> Unit,
-    onPaneSwipe: (Int) -> Unit,
     onOpenSettings: () -> Unit,
+    drawerContent: @Composable (
+        onPaneDrag: (Float) -> Unit,
+        onPaneDragEnd: (Float, Float) -> Unit,
+    ) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentGesture by rememberUpdatedState(onHomeGesture)
     val currentSettings by rememberUpdatedState(onOpenSettings)
     val currentLongPressEmpty by rememberUpdatedState(onLongPressEmpty)
+    val currentPagingEnabled by rememberUpdatedState(pagingEnabled)
+    val dragBridge = remember { PaneDragBridge() }
+    var dragging by remember { mutableStateOf(false) }
 
     // Accessibility: expose every bound home gesture as a custom action on the gesture surface.
     val gestureActions = remember(state.boundGestures) {
@@ -142,7 +166,23 @@ fun HomeScreen(
             modifier = Modifier.fillMaxSize(),
             onReset = null,
             onRelease = { it.reset() },
-            update = { it.hapticsEnabled = state.hapticsEnabled },
+            update = { view ->
+                view.hapticsEnabled = state.hapticsEnabled
+                view.pagingEnabled = currentPagingEnabled
+                view.onPaneDrag = if (currentPagingEnabled) {
+                    { d ->
+                        dragBridge.onDragStart()
+                        dragBridge.onDrag(d)
+                    }
+                } else {
+                    null
+                }
+                view.onPaneDragEnd = if (currentPagingEnabled) {
+                    { d, v -> dragBridge.onDragEnd(d, v) }
+                } else {
+                    null
+                }
+            },
         )
 
         Column(
@@ -161,112 +201,218 @@ fun HomeScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                // Wordmark doubles as a second, reachable settings entry.
-                Row(
+                Spacer(Modifier.weight(1f))
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(50))
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(ZuppColors.PanelHi)
+                        .border(1.dp, ZuppColors.Stroke, CircleShape)
                         .clickable(onClick = currentSettings)
                         .semantics {
                             role = Role.Button
                             contentDescription = "Zupp settings"
-                        }
-                        .padding(vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("ZUPP", style = MaterialTheme.typography.labelSmall, color = ZuppColors.Text)
-                    Spacer(Modifier.width(8.dp))
-                    Spacer(Modifier.size(6.dp).background(ZuppColors.Accent, CircleShape))
-                }
-                Spacer(Modifier.weight(1f))
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(50))
-                        .background(ZuppColors.PanelHi)
-                        .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
-                        .clickable(onClick = currentSettings)
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = "Open Zupp settings"
-                        }
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        },
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Settings,
                         contentDescription = null,
-                        tint = ZuppColors.Accent,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = "Settings",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ZuppColors.Text,
+                        tint = ZuppColors.Text,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
             }
 
-            AnimatedContent(
-                targetState = pane,
-                modifier = Modifier.weight(1f).fillMaxWidth(),
-                transitionSpec = {
-                    // One pane slides in over the stationary previous pane (no double motion).
-                    val forward = targetState > initialState
-                    val enter = slideInHorizontally(tween(220)) { width -> if (forward) width else -width }
-                    enter togetherWith ExitTransition.KeepUntilTransitionsFinished
-                },
-                label = "homePane",
-            ) { currentPane ->
-                if (currentPane <= 0) {
-                    // Left-most pane: app groups/sections with editable membership.
-                    AppLibraryPage(
-                        apps = apps,
-                        overrides = sectionOverrides,
-                        customSections = customSections,
-                        themedIcons = state.themedIcons,
-                        onOpenApp = onOpenApp,
-                        onSetSection = onSetSection,
-                        onAddSection = onAddSection,
-                        onRemoveSection = onRemoveSection,
-                        onGoHome = { onPaneChange(1) },
-                        modifier = Modifier.fillMaxSize().padding(top = 4.dp),
-                    )
-                } else {
-                    val pageIndex = (currentPane - 1).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-                    Column(modifier = Modifier.fillMaxSize()) {
-                        HomeClockBlock(
-                            needsSetup = state.needsSetup,
-                            onFixSetup = onFixSetup,
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                        )
-                        Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp)) {
-                            Workspace(
-                                pages = pages,
-                                appsByKey = appsByKey,
-                                badges = state.badges,
-                                showBadges = state.showBadges,
+            BoxWithConstraints(
+                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+            ) {
+                val density = LocalDensity.current
+                val scope = rememberCoroutineScope()
+                val widthPx = constraints.maxWidth.toFloat()
+                val paneCount = pages.size + 2
+                val widthDp = with(density) { widthPx.toDp() }
+                var offsetPx by remember {
+                    mutableStateOf(-pane.coerceIn(0, paneCount - 1) * widthPx)
+                }
+                var dragStartPx by remember { mutableStateOf(0f) }
+                // Smoothed velocity tracked here (children's single-frame velocity is noisy at lift).
+                var lastDragDx by remember { mutableStateOf(0f) }
+                var lastDragTime by remember { mutableStateOf(0L) }
+                var dragStartTime by remember { mutableStateOf(0L) }
+                var smoothedVelocity by remember { mutableStateOf(0f) }
+
+                // Settle animation: also keyed on `dragging` so grabbing the strip cancels any
+                // in-flight settle, and releasing without a pane change springs back here.
+                LaunchedEffect(pane, widthPx, dragging) {
+                    if (!dragging && widthPx > 0f) {
+                        val target = -pane.coerceIn(0, paneCount - 1) * widthPx
+                        if (kotlin.math.abs(offsetPx - target) > 0.5f) {
+                            animate(
+                                initialValue = offsetPx,
+                                targetValue = target,
+                                animationSpec = tween(180, easing = FastOutSlowInEasing),
+                            ) { v, _ -> offsetPx = v }
+                        }
+                    }
+                }
+
+                val onDragStart: () -> Unit = {
+                    if (!dragging) {
+                        dragging = true
+                        dragStartPx = offsetPx
+                        lastDragDx = 0f
+                        lastDragTime = 0L
+                        dragStartTime = android.os.SystemClock.uptimeMillis()
+                        smoothedVelocity = 0f
+                    }
+                }
+                val onDrag: (Float) -> Unit = { dxPx ->
+                    val now = android.os.SystemClock.uptimeMillis()
+                    if (!dragging) {
+                        dragging = true
+                        dragStartPx = offsetPx
+                        lastDragDx = 0f
+                        lastDragTime = now
+                        dragStartTime = now
+                        smoothedVelocity = 0f
+                    } else {
+                        val dt = now - lastDragTime
+                        if (dt > 0L) {
+                            val instant = (dxPx - lastDragDx) / dt * 1000f
+                            smoothedVelocity = smoothedVelocity * 0.5f + instant * 0.5f
+                            lastDragDx = dxPx
+                            lastDragTime = now
+                        }
+                    }
+                    val minPx = -(paneCount - 1) * widthPx
+                    val raw = dragStartPx + dxPx
+                    offsetPx = when {
+                        raw > 0f -> raw * 0.25f
+                        raw < minPx -> minPx + (raw - minPx) * 0.25f
+                        else -> raw
+                    }
+                }
+                val onDragEnd: (Float, Float) -> Unit = { dxPx, _ ->
+                    if (dragging) {
+                        dragging = false
+                        val safeWidth = widthPx.coerceAtLeast(1f)
+                        val pageFloat = -(dragStartPx + dxPx) / safeWidth
+                        // Trust velocity that agrees with the drag direction. Prefer the smoothed
+                        // frame velocity, fall back to the average over the whole drag (fast flicks
+                        // often deliver only one or two move samples).
+                        val elapsedMs = (android.os.SystemClock.uptimeMillis() - dragStartTime).coerceAtLeast(1L)
+                        val avgVelocity = dxPx / elapsedMs * 1000f
+                        val vx = when {
+                            dxPx == 0f -> 0f
+                            (smoothedVelocity > 0f) == (dxPx > 0f) && abs(smoothedVelocity) >= 900f -> smoothedVelocity
+                            (avgVelocity > 0f) == (dxPx > 0f) -> avgVelocity
+                            else -> 0f
+                        }
+                        val decided = when {
+                            vx <= -900f -> ceil(pageFloat + 0.001f)
+                            vx >= 900f -> floor(pageFloat - 0.001f)
+                            else -> pageFloat.roundToInt().toFloat()
+                        }
+                        val target = decided.toInt().coerceIn(0, paneCount - 1)
+                        // Setting dragging=false re-runs the settle LaunchedEffect: it snaps back
+                        // when target == pane, or animates to the new pane after onPaneChange.
+                        if (target != pane) onPaneChange(target)
+                    }
+                }
+
+                dragBridge.onDragStart = onDragStart
+                dragBridge.onDrag = onDrag
+                dragBridge.onDragEnd = onDragEnd
+
+                Box(Modifier.fillMaxSize().clipToBounds()) {
+                    // wrapContentWidth(unbounded) lets the Row keep its full strip width without
+                    // being clamped (and therefore centred) by the screen width.
+                    Box(
+                        modifier = Modifier
+                            .wrapContentWidth(unbounded = true, align = Alignment.Start)
+                            .fillMaxHeight(),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .width(widthDp * paneCount.toFloat())
+                                .fillMaxHeight()
+                                // Draw-phase translation only: no relayout/recomposition per
+                                // drag frame (layout offset would relayout 3 panes every frame).
+                                .graphicsLayer { translationX = offsetPx },
+                        ) {
+                        // Slot 0: Groups (left-most pane).
+                        Box(Modifier.width(widthDp).fillMaxHeight()) {
+                            AppLibraryPage(
+                                apps = apps,
+                                overrides = sectionOverrides,
+                                customSections = customSections,
                                 themedIcons = state.themedIcons,
-                                hapticsEnabled = state.hapticsEnabled,
-                                pageIndex = pageIndex,
-                                onPageIndexChange = { onPaneChange(it + 1) },
                                 onOpenApp = onOpenApp,
-                                onLongPressApp = onLongPressApp,
-                                onIconSwipe = onIconSwipe,
-                                onFolderSwipe = onFolderSwipe,
-                                onPaneSwipe = onPaneSwipe,
-                                onWorkspaceChange = onWorkspaceChange,
-                                onOpenFolder = onOpenFolder,
-                                modifier = Modifier.fillMaxSize(),
+                                onSetSection = onSetSection,
+                                onAddSection = onAddSection,
+                                onRemoveSection = onRemoveSection,
+                                onPaneDrag = onDrag,
+                                onPaneDragEnd = onDragEnd,
+                                modifier = Modifier.fillMaxSize().padding(top = 4.dp),
                             )
                         }
-                        PaneIndicator(
-                            pane = currentPane,
-                            pageCount = pages.size,
-                            onPaneChange = onPaneChange,
-                            onAddPane = onAddPane,
-                            onRemovePane = onRemovePane,
-                        )
+                        // Slots 1..pages.size: Home + extra panes.
+                        for (i in 1..pages.size) {
+                            val pageIndex = i - 1
+                            Box(Modifier.width(widthDp).fillMaxHeight()) {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    HomeClockBlock(
+                                        needsSetup = state.needsSetup,
+                                        onFixSetup = onFixSetup,
+                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                                    )
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp)) {
+                                        Workspace(
+                                            pages = pages,
+                                            appsByKey = appsByKey,
+                                            badges = state.badges,
+                                            showBadges = state.showBadges,
+                                            themedIcons = state.themedIcons,
+                                            hapticsEnabled = state.hapticsEnabled,
+                                            pageIndex = pageIndex,
+                                            onPageIndexChange = {},
+                                            onOpenApp = onOpenApp,
+                                            onLongPressApp = onLongPressApp,
+                                            onIconSwipe = onIconSwipe,
+                                            onFolderSwipe = onFolderSwipe,
+                                            onPaneDrag = onDrag,
+                                            onPaneDragEnd = onDragEnd,
+                                            onWorkspaceChange = onWorkspaceChange,
+                                            onOpenFolder = onOpenFolder,
+                                            modifier = Modifier.fillMaxSize(),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                            // Last slot: App Drawer.
+                            Box(Modifier.width(widthDp).fillMaxHeight()) {
+                                drawerContent(onDrag, onDragEnd)
+                            }
+                        }
                     }
+                }
+            }
+
+            Box(
+                modifier = Modifier.fillMaxWidth().height(40.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (pane in 1..pages.size) {
+                    PaneIndicator(
+                        pane = pane,
+                        pageCount = pages.size,
+                        onPaneChange = onPaneChange,
+                        onAddPane = onAddPane,
+                        onRemovePane = onRemovePane,
+                        dragging = dragging,
+                    )
                 }
             }
 
@@ -305,6 +451,13 @@ fun HomeScreen(
     }
 }
 
+/** Bridges GestureView callbacks (created outside the strip) to the live drag controller. */
+private class PaneDragBridge {
+    var onDragStart: () -> Unit = {}
+    var onDrag: (Float) -> Unit = {}
+    var onDragEnd: (Float, Float) -> Unit = { _, _ -> }
+}
+
 /**
  * Thin position indicator for the interior panes (Home + extra panes). Leftmost Groups and
  * rightmost App drawer panes have their own obvious UI, so the indicator is not shown there.
@@ -316,6 +469,7 @@ private fun PaneIndicator(
     onPaneChange: (Int) -> Unit,
     onAddPane: () -> Unit,
     onRemovePane: (Int) -> Unit,
+    dragging: Boolean = false,
 ) {
     var editMode by remember { mutableStateOf(false) }
     Box(
@@ -355,28 +509,30 @@ private fun PaneIndicator(
                 }
             }
         }
-        if (editMode) {
-            Row(
-                modifier = Modifier.align(Alignment.CenterStart),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                PaneChip(text = "＋ Pane", onClick = onAddPane)
-                if (pageCount > 1) {
-                    PaneChip(text = "Remove", onClick = { onRemovePane(pane - 1) })
+        if (!dragging) {
+            if (editMode) {
+                Row(
+                    modifier = Modifier.align(Alignment.CenterStart),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    PaneChip(text = "＋ Pane", onClick = onAddPane)
+                    if (pageCount > 1) {
+                        PaneChip(text = "Remove", onClick = { onRemovePane(pane - 1) })
+                    }
                 }
             }
+            Text(
+                text = if (editMode) "Done" else "Edit",
+                style = MaterialTheme.typography.labelMedium,
+                color = ZuppColors.Muted,
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .clip(RoundedCornerShape(50))
+                    .clickable { editMode = !editMode }
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+            )
         }
-        Text(
-            text = if (editMode) "Done" else "Edit",
-            style = MaterialTheme.typography.labelMedium,
-            color = ZuppColors.Muted,
-            modifier = Modifier
-                .align(Alignment.CenterEnd)
-                .clip(RoundedCornerShape(50))
-                .clickable { editMode = !editMode }
-                .padding(horizontal = 8.dp, vertical = 8.dp),
-        )
     }
 }
 

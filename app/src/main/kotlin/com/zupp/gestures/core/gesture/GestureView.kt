@@ -24,6 +24,15 @@ class GestureView @JvmOverloads constructor(
     /** Fired (on finger release) after a long stationary press on the gesture surface. */
     var onLongPress: (() -> Unit)? = null
 
+    /** When true, horizontal single-finger drags drive the pane strip instead of SWIPE_LEFT/RIGHT. */
+    var pagingEnabled: Boolean = false
+
+    /** Live horizontal drag: total dx in px since DOWN (only while paging drag is active). */
+    var onPaneDrag: ((Float) -> Unit)? = null
+
+    /** Horizontal drag released: total dx in px and velocity in px/s (+ = rightwards). */
+    var onPaneDragEnd: ((Float, Float) -> Unit)? = null
+
     var hapticsEnabled: Boolean = true
     var showTrail: Boolean = true
         set(value) {
@@ -37,6 +46,9 @@ class GestureView @JvmOverloads constructor(
     private val touchSlop = 12f * density
     private var downX = 0f
     private var downY = 0f
+    private var downTime = 0L
+    private var pagingActive = false
+    private var lastPaneDx = 0f
     private var longPressArmed = false
     private var longPressFired = false
     private val longPressRunnable = Runnable {
@@ -61,11 +73,15 @@ class GestureView @JvmOverloads constructor(
     // A single tap on the gesture surface has no click action.
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        var swallowPagingResult = false
         val action = when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 parent?.requestDisallowInterceptTouchEvent(true)
                 downX = event.x
                 downY = event.y
+                downTime = event.eventTime
+                pagingActive = false
+                lastPaneDx = 0f
                 longPressArmed = false
                 longPressFired = false
                 removeCallbacks(longPressRunnable)
@@ -73,27 +89,44 @@ class GestureView @JvmOverloads constructor(
                 SampleAction.DOWN
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
+                finishPaging(event, cancelled = true)
                 cancelLongPressTracking()
                 SampleAction.DOWN
             }
             MotionEvent.ACTION_MOVE -> {
-                if (!longPressFired && (event.x - downX).let { it * it } + (event.y - downY).let { it * it } >
-                    touchSlop * touchSlop
-                ) {
+                val dx = event.x - downX
+                val dy = event.y - downY
+                if (!longPressFired && dx * dx + dy * dy > touchSlop * touchSlop) {
                     cancelLongPressTracking()
+                }
+                if (pagingEnabled && event.pointerCount == 1) {
+                    if (!pagingActive && kotlin.math.abs(dx) > touchSlop &&
+                        kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f
+                    ) {
+                        pagingActive = true
+                        cancelLongPressTracking()
+                    }
+                    if (pagingActive) {
+                        lastPaneDx = dx
+                        onPaneDrag?.invoke(dx)
+                    }
                 }
                 SampleAction.MOVE
             }
             MotionEvent.ACTION_POINTER_UP -> SampleAction.UP
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(longPressRunnable)
-                if (longPressArmed && !longPressFired) {
+                if (pagingActive) {
+                    finishPaging(event, cancelled = false)
+                    swallowPagingResult = true
+                } else if (longPressArmed && !longPressFired) {
                     longPressFired = true
                     onLongPress?.invoke()
                 }
                 SampleAction.UP
             }
             MotionEvent.ACTION_CANCEL -> {
+                finishPaging(event, cancelled = true)
                 cancelLongPressTracking()
                 SampleAction.CANCEL
             }
@@ -109,6 +142,10 @@ class GestureView @JvmOverloads constructor(
         if (showTrail) updateTrail(sample)
 
         engine.onSample(sample)?.let { id ->
+            // A pane drag is not a SWIPE_LEFT/SWIPE_RIGHT action.
+            if (swallowPagingResult && (id == GestureId.SWIPE_LEFT || id == GestureId.SWIPE_RIGHT)) {
+                return@let
+            }
             if (hapticsEnabled) {
                 try {
                     performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -119,6 +156,17 @@ class GestureView @JvmOverloads constructor(
             onGesture?.invoke(id)
         }
         return true
+    }
+
+    /** Ends an active paging drag, reporting the final dx (and velocity when not cancelled). */
+    private fun finishPaging(event: MotionEvent, cancelled: Boolean) {
+        if (!pagingActive) return
+        pagingActive = false
+        val dx = if (cancelled) lastPaneDx else event.x - downX
+        val elapsed = (event.eventTime - downTime).coerceAtLeast(1L)
+        val velocity = if (cancelled) 0f else dx / elapsed * 1000f
+        onPaneDragEnd?.invoke(dx, velocity)
+        lastPaneDx = 0f
     }
 
     private fun cancelLongPressTracking() {

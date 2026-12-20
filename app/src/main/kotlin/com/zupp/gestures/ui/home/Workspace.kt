@@ -104,7 +104,8 @@ fun Workspace(
     onLongPressApp: (AppInfo) -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
     onFolderSwipe: () -> Unit,
-    onPaneSwipe: (Int) -> Unit,
+    onPaneDrag: (Float) -> Unit,
+    onPaneDragEnd: (Float, Float) -> Unit,
     onWorkspaceChange: (List<HomePage>) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
     modifier: Modifier = Modifier,
@@ -247,7 +248,8 @@ fun Workspace(
                                             onLongPressApp = onLongPressApp,
                                             onIconSwipe = onIconSwipe,
                                             onFolderSwipe = onFolderSwipe,
-                                            onPaneSwipe = onPaneSwipe,
+                                            onPaneDrag = onPaneDrag,
+                                            onPaneDragEnd = onPaneDragEnd,
                                             onOpenFolder = onOpenFolder,
                                             onDragStart = { pos ->
                                                 dragState.value = DragState(item, page.id, index, pos)
@@ -344,7 +346,8 @@ private fun WorkspaceCell(
     onLongPressApp: (AppInfo) -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
     onFolderSwipe: () -> Unit,
-    onPaneSwipe: (Int) -> Unit,
+    onPaneDrag: (Float) -> Unit,
+    onPaneDragEnd: (Float, Float) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
     onDragStart: (Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
@@ -377,7 +380,8 @@ private fun WorkspaceCell(
                         onTap = { if (app != null) onOpenApp(app) },
                         onSwipe = { gesture -> if (app != null) onIconSwipe(gesture, app) },
                         onLongPress = { if (app != null) onLongPressApp(app) },
-                        onPaneSwipe = onPaneSwipe,
+                        onPaneDrag = onPaneDrag,
+                        onPaneDragEnd = onPaneDragEnd,
                         onPressChanged = { pressed.value = it },
                         onDragStart = onDragStart,
                         onDragMove = onDragMove,
@@ -422,7 +426,8 @@ private fun WorkspaceCell(
                         onTap = { onOpenFolder(page, item) },
                         onSwipe = { onFolderSwipe() },
                         onLongPress = {},
-                        onPaneSwipe = onPaneSwipe,
+                        onPaneDrag = onPaneDrag,
+                        onPaneDragEnd = onPaneDragEnd,
                         onPressChanged = { pressed.value = it },
                         onDragStart = onDragStart,
                         onDragMove = onDragMove,
@@ -682,7 +687,8 @@ private fun Modifier.workspaceTileGestures(
     onTap: () -> Unit,
     onSwipe: (GestureId) -> Unit,
     onLongPress: () -> Unit,
-    onPaneSwipe: (Int) -> Unit,
+    onPaneDrag: (Float) -> Unit,
+    onPaneDragEnd: (Float, Float) -> Unit,
     onPressChanged: (Boolean) -> Unit,
     onDragStart: (Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
@@ -700,7 +706,8 @@ private fun Modifier.workspaceTileGestures(
     val dragEndState = rememberUpdatedState(onDragEnd)
     val dragCancelState = rememberUpdatedState(onDragCancel)
     val hapticsState = rememberUpdatedState(hapticsEnabled)
-    val paneSwipeState = rememberUpdatedState(onPaneSwipe)
+    val paneDragState = rememberUpdatedState(onPaneDrag)
+    val paneDragEndState = rememberUpdatedState(onPaneDragEnd)
     val pressState = rememberUpdatedState(onPressChanged)
 
     return this
@@ -709,7 +716,6 @@ private fun Modifier.workspaceTileGestures(
             val slop = viewConfiguration.touchSlop
             val swipePx = 24.dp.toPx()
             val folderSwipePx = 16.dp.toPx()
-            val paneSwipePx = 40.dp.toPx()
             fun isSwipeDelta(delta: Offset): Boolean = if (isFolder) {
                 abs(delta.y) >= folderSwipePx && abs(delta.y) > abs(delta.x)
             } else {
@@ -731,6 +737,7 @@ private fun Modifier.workspaceTileGestures(
                 var swiped = false
                 var finished = false
                 var dragActive = false
+                var paneDragging = false
                 var remaining = LongPressMillis
                 try {
                     while (true) {
@@ -752,6 +759,15 @@ private fun Modifier.workspaceTileGestures(
                         val delta = change.position - down.position
                         val distance = delta.getDistance()
                         when {
+                            paneDragging -> {
+                                if (change.pressed) {
+                                    paneDragState.value(delta.x)
+                                } else {
+                                    val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
+                                    paneDragEndState.value(delta.x, delta.x * 1000f / elapsed)
+                                    break
+                                }
+                            }
                             longPressed -> {
                                 val rootPos = coordsRef[0]?.localToRoot(change.position)
                                     ?: change.position
@@ -776,14 +792,19 @@ private fun Modifier.workspaceTileGestures(
                             else -> {
                                 val elapsed = change.uptimeMillis - down.uptimeMillis
                                 remaining = (LongPressMillis - elapsed).coerceAtLeast(0L)
-                                val horizontalPaneDrag = abs(delta.x) >= paneSwipePx &&
-                                    abs(delta.x) > abs(delta.y) * 1.5f
+                                val horizontalPaneDrag = abs(delta.x) >= slop &&
+                                    abs(delta.x) > abs(delta.y) * 1.2f
                                 if (horizontalPaneDrag) {
+                                    paneDragging = true
                                     swiped = true
                                     finished = true
-                                    feedback(HapticFeedbackConstants.CONTEXT_CLICK)
-                                    paneSwipeState.value(if (delta.x < 0f) 1 else -1)
-                                    if (!change.pressed) break
+                                    if (!change.pressed) {
+                                        val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
+                                        paneDragEndState.value(delta.x, delta.x * 1000f / elapsed)
+                                        break
+                                    } else {
+                                        paneDragState.value(delta.x)
+                                    }
                                 } else if (isSwipeDelta(delta)) {
                                     swiped = true
                                     finished = true

@@ -20,9 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -34,7 +32,6 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
@@ -81,7 +78,6 @@ import com.zupp.gestures.core.model.GestureId
 import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.ui.components.EmptyState
 import com.zupp.gestures.ui.components.SectionLabel
-import com.zupp.gestures.ui.components.ZuppBackground
 import com.zupp.gestures.ui.components.ZuppDivider
 import com.zupp.gestures.ui.theme.ZuppColors
 import kotlinx.coroutines.launch
@@ -130,8 +126,8 @@ private fun buildIndex(apps: List<AppInfo>): DrawerIndex {
 }
 
 /**
- * Full-screen app drawer overlay: drag handle, search pill, alphabetically sectioned
- * 4-column app grid with a side index rail. Back navigation is owned by the host.
+ * Embedded app drawer strip slot: search pill, alphabetically sectioned 4-column app grid
+ * with a side index rail. Back navigation is owned by the host.
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
@@ -143,12 +139,9 @@ fun AppDrawer(
     themedIcons: Boolean,
     onOpenApp: (AppInfo) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
-    onDismiss: () -> Unit,
     onSearch: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onChangeHomeApp: () -> Unit,
-    onOpenSystemSettings: () -> Unit,
-    onOpenAppInfo: () -> Unit,
+    onPaneDrag: (Float) -> Unit,
+    onPaneDragEnd: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val snapshot = apps.toList()
@@ -158,114 +151,73 @@ fun AppDrawer(
     val recentsOffset = if (recentApps.isNotEmpty()) 1 else 0
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
-    val dismissLatest by rememberUpdatedState(onDismiss)
+    val dragLatest by rememberUpdatedState(onPaneDrag)
+    val dragEndLatest by rememberUpdatedState(onPaneDragEnd)
 
-    ZuppBackground(modifier = modifier) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(ZuppColors.InkSoft.copy(alpha = 0.92f))
-                // Swipe right anywhere on the drawer pane to go back to Home. As soon as the
-                // horizontal drag crosses a small threshold the shared AnimatedContent plays the
-                // slide-out (no black gap, no snap-back). The A–Z grid only consumes vertical
-                // drags, so horizontal drags reach this parent handler; vertical ones pass through.
-                .pointerInput(Unit) {
-                    awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        val slop = viewConfiguration.touchSlop
-                        val trigger = 24.dp.toPx()
-                        var tracking = false
-                        while (true) {
-                            val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
-                            if (!tracking) {
-                                if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f && dx > 0f) {
-                                    tracking = true
-                                } else if (abs(dy) > slop || dx < -slop) {
-                                    break // vertical scroll or wrong direction: leave it to content
-                                }
-                            }
-                            if (tracking) {
-                                change.consume()
-                                if (!change.pressed) {
-                                    // Fire once on release: a single clean slide-out, no double trigger.
-                                    if (dx >= trigger) dismissLatest()
-                                    break
-                                }
-                            } else if (!change.pressed) {
-                                break
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .background(ZuppColors.InkSoft)
+            // Forward live horizontal drags to the strip; vertical drags bail immediately so
+            // the A–Z grid scrolls normally. Never dismisses locally — the host snaps the strip.
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = viewConfiguration.touchSlop
+                    var tracking = false
+                    var prevX = down.position.x
+                    var prevT = down.uptimeMillis
+                    var vx = 0f
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        if (!tracking) {
+                            if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
+                                tracking = true
+                            } else if (abs(dy) > slop) {
+                                break // vertical drag: leave it to the grid
                             }
                         }
+                        if (tracking) {
+                            change.consume()
+                            val dt = change.uptimeMillis - prevT
+                            if (dt > 0) {
+                                vx = (change.position.x - prevX) / dt * 1000f
+                                prevX = change.position.x
+                                prevT = change.uptimeMillis
+                            }
+                            if (!change.pressed) {
+                                dragEndLatest(dx, vx)
+                                break
+                            }
+                            dragLatest(dx)
+                        } else if (!change.pressed) {
+                            break
+                        }
                     }
-                },
-        ) {
-            // Swallow touches on empty regions so the home gesture view underneath stays idle.
-            DrawerTouchShield(Modifier.matchParentSize())
-
-            Column(modifier = Modifier.fillMaxSize().safeDrawingPadding()) {
-                DrawerHandle(
-                    onDismiss = onDismiss,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                )
-
-                Row(
+                }
+            },
+    ) {
+        Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp, bottom = 12.dp)) {
+                SearchPill(
+                    onSearch = onSearch,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 20.dp, end = 20.dp, top = 2.dp, bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    SearchPill(onSearch = onSearch, modifier = Modifier.weight(1f))
-                    Text(
-                        text = if (apps.size == 1) "1 app" else "${apps.size} apps",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ZuppColors.Muted,
-                        maxLines = 1,
-                        softWrap = false,
-                    )
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(44.dp)) {
-                        Icon(
-                            imageVector = Icons.Rounded.Close,
-                            contentDescription = "Close app drawer",
-                            tint = ZuppColors.Text,
-                        )
-                    }
-                }
-
-                // Always-available launcher & Zupp entries, independent of bindings or dock state.
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState())
-                        .padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    QuickEntryChip("Zupp settings", Icons.Rounded.Settings, onOpenSettings)
-                    QuickEntryChip("Home app", Icons.Rounded.Home, onChangeHomeApp)
-                    QuickEntryChip("Android settings", Icons.Rounded.Tune, onOpenSystemSettings)
-                    QuickEntryChip("App info", Icons.Rounded.Info, onOpenAppInfo)
-                }
+                )
 
                 if (index.items.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            EmptyState(
-                                title = "No apps found",
-                                body = "No launchable apps are available on this device. Try again, or open Zupp settings.",
-                                icon = Icons.Rounded.Apps,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                QuickEntryChip("Zupp settings", Icons.Rounded.Settings, onOpenSettings)
-                                QuickEntryChip("Android settings", Icons.Rounded.Tune, onOpenSystemSettings)
-                            }
-                        }
+                        EmptyState(
+                            title = "No apps found",
+                            body = "No launchable apps are available on this device.",
+                            icon = Icons.Rounded.Apps,
+                        )
                     }
                 } else {
                     Box(modifier = Modifier.fillMaxSize()) {
@@ -348,70 +300,6 @@ fun AppDrawer(
                     }
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun DrawerTouchShield(modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier.pointerInput(Unit) {
-            awaitPointerEventScope {
-                while (true) {
-                    val event = awaitPointerEvent()
-                    event.changes.forEach { it.consume() }
-                }
-            }
-        },
-    )
-}
-
-@Composable
-private fun DrawerHandle(
-    onDismiss: () -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val dismiss by rememberUpdatedState(onDismiss)
-    Box(
-        modifier = modifier
-            .height(40.dp)
-            .semantics {
-                contentDescription = "Close app drawer"
-                role = Role.Button
-                onClick { dismiss(); true }
-            }
-            .pointerInput(Unit) {
-                val threshold = 48.dp.toPx()
-                val slop = viewConfiguration.touchSlop
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null) {
-                            if (event.changes.none { it.pressed }) break
-                            continue
-                        }
-                        val delta = change.position - down.position
-                        val dragDown = delta.y >= threshold && abs(delta.y) > abs(delta.x)
-                        val tap = !change.pressed && delta.getDistance() < slop
-                        if (dragDown) change.consume()
-                        if (dragDown || tap) {
-                            dismiss()
-                            break
-                        }
-                        if (!change.pressed) break
-                    }
-                }
-            },
-        contentAlignment = Alignment.Center,
-    ) {
-        Box(
-            modifier = Modifier
-                .size(width = 40.dp, height = 4.dp)
-                .clip(RoundedCornerShape(50))
-                .background(ZuppColors.StrokeStrong),
-        )
     }
 }
 
@@ -735,38 +623,4 @@ private fun AlphabetRail(
     }
 }
 
-/** Small labeled shortcut chip used for the launcher/Zupp system entries. */
-@Composable
-private fun QuickEntryChip(
-    label: String,
-    icon: ImageVector,
-    onClick: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(ZuppColors.Panel)
-            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .semantics {
-                role = Role.Button
-                contentDescription = label
-            }
-            .padding(horizontal = 12.dp, vertical = 9.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = ZuppColors.Accent,
-            modifier = Modifier.size(15.dp),
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = ZuppColors.Text,
-            maxLines = 1,
-        )
-    }
-}
+

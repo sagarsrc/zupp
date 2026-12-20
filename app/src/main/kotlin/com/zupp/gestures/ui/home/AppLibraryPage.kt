@@ -41,9 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import kotlin.math.abs
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,7 +80,8 @@ fun AppLibraryPage(
     onSetSection: (String, String?) -> Unit,
     onAddSection: (String) -> Unit,
     onRemoveSection: (String) -> Unit,
-    onGoHome: () -> Unit,
+    onPaneDrag: (Float) -> Unit,
+    onPaneDragEnd: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val groups = remember(apps, overrides, customSections) {
@@ -95,9 +94,10 @@ fun AppLibraryPage(
     var editMode by remember { mutableStateOf(false) }
     var showAddSection by remember { mutableStateOf(false) }
     var removeCandidate by remember { mutableStateOf<StockLayouts.AppGroup?>(null) }
-    // Swipe left anywhere on the Groups pane (cards included) to go back to Home. Crossing a
-    // small horizontal threshold immediately plays the shared slide transition (no black reveal).
-    val goHomeLatest by rememberUpdatedState(onGoHome)
+    // Live pane-drag forwarding: horizontal drags anywhere on the Groups pane (cards included)
+    // move the shared strip 1:1 with the finger; vertical drags bail to content.
+    val paneDragLatest = rememberUpdatedState(onPaneDrag)
+    val paneDragEndLatest = rememberUpdatedState(onPaneDragEnd)
 
     val openGroup = openGroupName?.let { name -> groups.firstOrNull { it.name == name } }
 
@@ -109,7 +109,6 @@ fun AppLibraryPage(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val slop = viewConfiguration.touchSlop
-                    val trigger = 24.dp.toPx()
                     var tracking = false
                     while (true) {
                         val event = awaitPointerEvent()
@@ -117,16 +116,19 @@ fun AppLibraryPage(
                         val dx = change.position.x - down.position.x
                         val dy = change.position.y - down.position.y
                         if (!tracking) {
-                            if (dx < -slop && abs(dx) > abs(dy) * 1.5f) {
+                            if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
                                 tracking = true
-                            } else if (abs(dy) > slop || dx > slop) {
+                            } else if (abs(dy) > slop) {
                                 break
                             }
                         }
                         if (tracking) {
                             change.consume()
-                            if (!change.pressed) {
-                                if (dx <= -trigger) goHomeLatest()
+                            if (change.pressed) {
+                                paneDragLatest.value(dx)
+                            } else {
+                                val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
+                                paneDragEndLatest.value(dx, dx * 1000f / elapsed)
                                 break
                             }
                         } else if (!change.pressed) {
@@ -136,23 +138,16 @@ fun AppLibraryPage(
                 }
             },
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(Modifier.weight(1f)) {
-                Text("Groups", style = MaterialTheme.typography.headlineSmall, color = ZuppColors.Text)
-                Spacer(Modifier.height(2.dp))
-                Text(
-                    text = "${apps.size} apps · ${groups.size} sections · swipe left for Home",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ZuppColors.Muted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            Spacer(Modifier.width(12.dp))
-            HomeChip(onGoHome)
+        Column(modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
+            Text("Groups", style = MaterialTheme.typography.headlineSmall, color = ZuppColors.Text)
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "${apps.size} apps · ${groups.size} sections",
+                style = MaterialTheme.typography.labelMedium,
+                color = ZuppColors.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
 
         Row(
@@ -430,28 +425,7 @@ private fun GroupCard(
 
 private val ColorWhite = androidx.compose.ui.graphics.Color(0xFFFFFFFF)
 
-/** Small "Home" pill used on the edge panes to jump back to the central home pane. */
-@Composable
-internal fun HomeChip(onClick: () -> Unit) {
-    Row(
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(ZuppColors.PanelHi)
-            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        Icon(
-            imageVector = Icons.Rounded.Home,
-            contentDescription = null,
-            tint = ZuppColors.Accent,
-            modifier = Modifier.size(15.dp),
-        )
-        Text("Home", style = MaterialTheme.typography.labelMedium, color = ZuppColors.Text, maxLines = 1)
-    }
-}
+
 
 @Composable
 private fun MiniAppIcon(app: AppInfo, themedIcons: Boolean) {
