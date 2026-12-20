@@ -397,19 +397,16 @@ fun AppDrawer(
                     val startedAtTop = !editMode &&
                         gridState.firstVisibleItemIndex == 0 &&
                         gridState.firstVisibleItemScrollOffset == 0
+                    // Touches on the A–Z rail must scrub letters, never trigger pull-down search.
+                    val nearRail = down.position.x >= size.width - 56.dp.toPx()
                     val slop = viewConfiguration.touchSlop
                     val trigger = 56.dp.toPx()
                     var tracking = false
-                    var aborted = !startedAtTop
+                    var aborted = !startedAtTop || nearRail
                     while (true) {
                         val event = awaitPointerEvent()
                         val change = event.changes.firstOrNull { it.id == down.id }
                         if (change != null) {
-                            // A child (alphabet rail / grid) claimed the gesture: not a pull-down.
-                            if (change.isConsumed) {
-                                tracking = false
-                                aborted = true
-                            }
                             val dx = change.position.x - down.position.x
                             val dy = change.position.y - down.position.y
                             if (!tracking && !aborted) {
