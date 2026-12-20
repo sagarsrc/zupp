@@ -21,9 +21,13 @@ class AppSectionRepository private constructor(context: Context) {
 
     private val mutableOverrides = MutableStateFlow(readOverrides())
     private val mutableCustomSections = MutableStateFlow(readCustomSections())
+    private val mutableSectionOrder = MutableStateFlow(readSectionOrder())
 
     val overrides: StateFlow<Map<String, String>> = mutableOverrides.asStateFlow()
     val customSections: StateFlow<List<String>> = mutableCustomSections.asStateFlow()
+
+    /** Manual app order per section: section name -> ordered package names. */
+    val sectionOrder: StateFlow<Map<String, List<String>>> = mutableSectionOrder.asStateFlow()
 
     private fun readOverrides(): Map<String, String> {
         val raw = preferences?.getString(KEY_OVERRIDES, null) ?: return emptyMap()
@@ -37,6 +41,39 @@ class AppSectionRepository private constructor(context: Context) {
                 .toMap()
         } catch (_: Exception) {
             emptyMap()
+        }
+    }
+
+    private fun readSectionOrder(): Map<String, List<String>> {
+        val raw = preferences?.getString(KEY_ORDER, null) ?: return emptyMap()
+        return try {
+            raw.lineSequence().mapNotNull { line ->
+                val idx = line.indexOf('=')
+                if (idx <= 0) null
+                else {
+                    val section = line.substring(0, idx)
+                    val pkgs = line.substring(idx + 1).split('|').filter { it.isNotBlank() }
+                    if (pkgs.isEmpty()) null else section to pkgs
+                }
+            }.toMap()
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    @Synchronized
+    fun setSectionOrder(section: String, packages: List<String>) {
+        if (section.isBlank()) return
+        val next = mutableSectionOrder.value.toMutableMap()
+        if (packages.isEmpty()) next.remove(section) else next[section] = packages
+        mutableSectionOrder.value = next
+        try {
+            preferences?.edit()?.putString(
+                KEY_ORDER,
+                next.entries.joinToString("\n") { "${it.key}=${it.value.joinToString("|")}" },
+            )?.apply()
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not save section order", error)
         }
     }
 
@@ -75,6 +112,7 @@ class AppSectionRepository private constructor(context: Context) {
         val nextOverrides = mutableOverrides.value.filterValues { it != name }
         mutableCustomSections.value = nextSections
         mutableOverrides.value = nextOverrides
+        mutableSectionOrder.value = mutableSectionOrder.value - name
         try {
             preferences?.edit()
                 ?.putString(KEY_CUSTOM, nextSections.joinToString("\n"))
@@ -100,6 +138,7 @@ class AppSectionRepository private constructor(context: Context) {
         private const val TAG = "AppSectionRepository"
         private const val KEY_OVERRIDES = "app_section_overrides_v1"
         private const val KEY_CUSTOM = "app_custom_sections_v1"
+        private const val KEY_ORDER = "app_section_order_v1"
 
         @Volatile
         private var instance: AppSectionRepository? = null

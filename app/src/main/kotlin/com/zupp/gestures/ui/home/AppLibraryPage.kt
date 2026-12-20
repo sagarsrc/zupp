@@ -62,6 +62,14 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.zIndex
+import android.view.HapticFeedbackConstants
+import androidx.compose.ui.geometry.center
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -85,18 +93,23 @@ fun AppLibraryPage(
     apps: List<AppInfo>,
     overrides: Map<String, String>,
     customSections: List<String>,
+    sectionOrder: Map<String, List<String>>,
     themedIcons: Boolean,
     onOpenApp: (AppInfo) -> Unit,
     onSetSection: (String, String?) -> Unit,
     onAddSection: (String) -> Unit,
     onRemoveSection: (String) -> Unit,
+    onReorderSection: (String, List<String>) -> Unit,
     onOpenSettings: () -> Unit,
     onPaneDrag: (Float) -> Unit,
     onPaneDragEnd: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val groups = remember(apps, overrides, customSections) {
-        cappedGroups(StockLayouts.appLibraryGroups(apps, overrides, customSections), customSections)
+    val groups = remember(apps, overrides, customSections, sectionOrder) {
+        cappedGroups(
+            StockLayouts.appLibraryGroups(apps, overrides, customSections, sectionOrder),
+            customSections,
+        )
     }
     val allSectionNames = remember(customSections) {
         StockLayouts.builtInSectionNames + customSections + "Other"
@@ -302,20 +315,77 @@ fun AppLibraryPage(
                             color = ZuppColors.Muted,
                         )
                     } else {
-                        LazyVerticalGrid(
-                            columns = GridCells.Fixed(4),
-                            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        // Reorderable grid: hold an app and drag it to move it inside the section.
+                        var dragFrom by remember(openGroup.name) { mutableStateOf<Int?>(null) }
+                        var dragOffset by remember(openGroup.name) { mutableStateOf(Offset.Zero) }
+                        var dragHover by remember(openGroup.name) { mutableStateOf<Int?>(null) }
+                        val bounds = remember(openGroup.name) { mutableMapOf<Int, Rect>() }
+                        val scroll = rememberScrollState()
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 480.dp)
+                                .verticalScroll(scroll)
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
-                            items(openGroup.apps, key = { it.key }) { app ->
-                                LibraryAppCell(
-                                    app = app,
-                                    themedIcons = themedIcons,
-                                    onClick = { onOpenApp(app) },
-                                    onLongClick = { moveTarget = app },
-                                )
+                            openGroup.apps.chunked(4).forEachIndexed { rowIdx, rowApps ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                ) {
+                                    rowApps.forEachIndexed { col, app ->
+                                        val index = rowIdx * 4 + col
+                                        SectionGridCell(
+                                            app = app,
+                                            index = index,
+                                            bounds = bounds,
+                                            themedIcons = themedIcons,
+                                            isDragging = dragFrom == index,
+                                            dragOffset = if (dragFrom == index) dragOffset else Offset.Zero,
+                                            isDropTarget = dragFrom != null && dragHover == index && dragFrom != index,
+                                            modifier = Modifier.weight(1f),
+                                            onTap = { onOpenApp(app) },
+                                            onDragStart = { i ->
+                                                dragFrom = i
+                                                dragOffset = Offset.Zero
+                                                dragHover = i
+                                            },
+                                            onDragMove = { i, ptr ->
+                                                dragOffset = ptr // relative to drag start; resolved below
+                                            },
+                                            onDragEnd = { i, moved, total ->
+                                                val appsNow = openGroup.apps
+                                                val target = dragHover
+                                                if (moved && target != null && target != i &&
+                                                    i in appsNow.indices && target in appsNow.indices
+                                                ) {
+                                                    val list = appsNow.toMutableList()
+                                                    val item = list.removeAt(i)
+                                                    list.add(target.coerceIn(0, list.size), item)
+                                                    onReorderSection(openGroup.name, list.map { it.packageName })
+                                                } else if (!moved) {
+                                                    moveTarget = appsNow.getOrNull(i)
+                                                }
+                                                dragFrom = null
+                                                dragOffset = Offset.Zero
+                                                dragHover = null
+                                            },
+                                            onPointerMoved = { ptrRoot ->
+                                                if (dragFrom != null && bounds.isNotEmpty()) {
+                                                    dragHover = bounds.entries.minByOrNull { (_, r) ->
+                                                        val cx = r.center.x - ptrRoot.x
+                                                        val cy = r.center.y - ptrRoot.y
+                                                        cx * cx + cy * cy
+                                                    }?.key
+                                                }
+                                            },
+                                        )
+                                    }
+                                    repeat(4 - rowApps.size) {
+                                        Spacer(Modifier.weight(1f).height(100.dp))
+                                    }
+                                }
                             }
                         }
                         Spacer(Modifier.height(14.dp))
@@ -536,35 +606,122 @@ private fun MiniAppIcon(app: AppInfo, themedIcons: Boolean) {
 }
 
 @Composable
-private fun LibraryAppCell(
+private fun SectionGridCell(
     app: AppInfo,
+    index: Int,
+    bounds: MutableMap<Int, Rect>,
     themedIcons: Boolean,
-    onClick: () -> Unit,
-    onLongClick: () -> Unit,
+    isDragging: Boolean,
+    dragOffset: Offset,
+    isDropTarget: Boolean,
+    onTap: () -> Unit,
+    onDragStart: (Int) -> Unit,
+    onDragMove: (Int, Offset) -> Unit,
+    onDragEnd: (Int, Boolean, Offset) -> Unit,
+    onPointerMoved: (Offset) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     val label = app.label.trim().ifEmpty { app.packageName }
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .combinedClickable(onClick = onClick, onLongClick = onLongClick, role = Role.Button)
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(5.dp),
+    val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val view = LocalView.current
+    val startPointerRef = remember { arrayOfNulls<Offset>(1) }
+    val tapLatest by rememberUpdatedState(onTap)
+    Box(
+        modifier = modifier
+            .height(100.dp)
+            .zIndex(if (isDragging) 2f else 0f)
+            .onGloballyPositioned { coords ->
+                coordsRef[0] = coords
+                bounds[index] = coords.boundsInRoot()
+            }
+            .pointerInput(app.key, index) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downRoot = coordsRef[0]?.localToRoot(down.position) ?: down.position
+                    val slop = viewConfiguration.touchSlop
+                    val decision = withTimeoutOrNull(viewConfiguration.longPressTimeoutMillis) {
+                        while (true) {
+                            val e = awaitPointerEvent()
+                            val c = e.changes.firstOrNull { it.id == down.id } ?: return@withTimeoutOrNull "cancel"
+                            val d = c.position - down.position
+                            if (!c.pressed) {
+                                return@withTimeoutOrNull if (d.getDistance() < slop) "tap" else "scroll"
+                            }
+                            if (d.getDistance() > slop) return@withTimeoutOrNull "scroll"
+                        }
+                        @Suppress("UNREACHABLE_CODE")
+                        "cancel"
+                    }
+                    when (decision) {
+                        "tap" -> tapLatest()
+                        "scroll", "cancel" -> Unit
+                        else -> {
+                            // Long-press reached: start reorder drag; release without moving opens Move dialog.
+                            startPointerRef[0] = downRoot
+                            try {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            } catch (_: RuntimeException) {
+                            }
+                            onDragStart(index)
+                            var total = Offset.Zero
+                            var last = down.position
+                            var moved = false
+                            while (true) {
+                                val e = awaitPointerEvent()
+                                val c = e.changes.firstOrNull { it.id == down.id } ?: break
+                                c.consume()
+                                val delta = c.position - last
+                                last = c.position
+                                total += delta
+                                if (!moved && total.getDistance() > slop * 0.4f) moved = true
+                                onDragMove(index, total)
+                                onPointerMoved(downRoot + total)
+                                if (!c.pressed) break
+                            }
+                            onDragEnd(index, moved, total)
+                        }
+                    }
+                }
+            },
     ) {
-        Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp))) {
-            MiniAppIcon(app = app, themedIcons = themedIcons)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .graphicsLayer {
+                    if (isDragging) {
+                        translationX = dragOffset.x
+                        translationY = dragOffset.y
+                        scaleX = 1.06f
+                        scaleY = 1.06f
+                        alpha = 0.94f
+                    }
+                }
+                .then(
+                    if (isDropTarget) {
+                        Modifier.clip(RoundedCornerShape(16.dp))
+                            .background(ZuppColors.Accent.copy(alpha = 0.10f))
+                            .border(1.dp, ZuppColors.Accent.copy(alpha = 0.6f), RoundedCornerShape(16.dp))
+                    } else Modifier
+                )
+                .padding(vertical = 4.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+        ) {
+            Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp))) {
+                MiniAppIcon(app = app, themedIcons = themedIcons)
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = ZuppColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                textAlign = TextAlign.Center,
+            )
         }
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = ZuppColors.Text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-            textAlign = TextAlign.Center,
-        )
     }
 }
+
 
 @Composable
 private fun SectionPickerDialog(

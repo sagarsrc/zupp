@@ -201,6 +201,7 @@ object StockLayouts {
         apps: List<AppInfo>,
         overrides: Map<String, String> = emptyMap(),
         customSections: List<String> = emptyList(),
+        sectionOrder: Map<String, List<String>> = emptyMap(),
     ): List<AppGroup> {
         val allSectionNames = linkedSetOf<String>()
         allSectionNames.addAll(builtInSectionNames)
@@ -217,13 +218,18 @@ object StockLayouts {
             val list = grouped[name].orEmpty()
             val isCustom = name in customSections
             if (list.isNotEmpty() || isCustom) {
-                ordered.add(
-                    AppGroup(
-                        id = "cat:$name",
-                        name = name,
-                        apps = list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label }),
+                val manual = sectionOrder[name].orEmpty()
+                val sorted = if (manual.isEmpty()) {
+                    list.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
+                } else {
+                    list.sortedWith(
+                        compareBy(
+                            { app -> manual.indexOf(app.packageName).let { if (it < 0) Int.MAX_VALUE else it } },
+                            { app -> app.label.lowercase() },
+                        )
                     )
-                )
+                }
+                ordered.add(AppGroup(id = "cat:$name", name = name, apps = sorted))
             }
         }
         val other = grouped["Other"]?.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
