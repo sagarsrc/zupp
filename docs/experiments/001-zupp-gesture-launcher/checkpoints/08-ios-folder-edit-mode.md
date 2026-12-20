@@ -32,3 +32,7 @@ created: "2026-12-20"
 - 12-card cap: adding a custom folder can displace the last built-in folder (its apps fold into
   `Other` until Reset); intentional to keep the fixed 4×3 grid.
 - No undo snackbar yet for hide/remove; Reset + reopen folder cover recovery.
+
+## Follow-up
+- `Other` folder removed (apps unclassified / hidden / removed from folders live only in the App Drawer).
+- Edit-mode exits: prominent Done chips, Tap empty Groups background, Back (folder edit → folder close → Groups edit).

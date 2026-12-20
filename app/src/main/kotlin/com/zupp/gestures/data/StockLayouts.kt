@@ -177,6 +177,9 @@ object StockLayouts {
 
     val builtInSectionNames: List<String> = categories.map { it.name }
 
+    /** Override sentinel: app is removed from every folder (still available in the App Drawer). */
+    const val SECTION_NONE: String = "__none__"
+
     data class AppGroup(val id: String, val name: String, val apps: List<AppInfo>)
 
     private fun categoryFor(app: AppInfo): String {
@@ -196,6 +199,8 @@ object StockLayouts {
     /**
      * Groups all installed apps into App Library sections. [overrides] (packageName -> section)
      * win over the automatic classification; [customSections] are appended as user sections.
+     * Apps with no matching category (or explicitly removed via [SECTION_NONE]) are not placed
+     * in any folder — they remain reachable from the App Drawer.
      */
     fun appLibraryGroups(
         apps: List<AppInfo>,
@@ -206,15 +211,22 @@ object StockLayouts {
         val allSectionNames = linkedSetOf<String>()
         allSectionNames.addAll(builtInSectionNames)
         allSectionNames.addAll(customSections)
-        allSectionNames.add("Other")
 
-        val grouped = apps.groupBy { app ->
+        fun sectionFor(app: AppInfo): String? {
             val chosen = overrides[app.packageName]
-            if (!chosen.isNullOrBlank() && chosen in allSectionNames) chosen else categoryFor(app)
+            if (chosen == SECTION_NONE || chosen == "Other") return null
+            if (!chosen.isNullOrBlank() && chosen in allSectionNames) return chosen
+            val auto = categoryFor(app)
+            return auto.takeIf { it in allSectionNames }
+        }
+
+        val grouped = LinkedHashMap<String, MutableList<AppInfo>>()
+        for (app in apps) {
+            val section = sectionFor(app) ?: continue
+            grouped.getOrPut(section) { ArrayList() }.add(app)
         }
         val ordered = ArrayList<AppGroup>()
         for (name in allSectionNames) {
-            if (name == "Other") continue
             val list = grouped[name].orEmpty()
             val isCustom = name in customSections
             if (list.isNotEmpty() || isCustom) {
@@ -232,8 +244,6 @@ object StockLayouts {
                 ordered.add(AppGroup(id = "cat:$name", name = name, apps = sorted))
             }
         }
-        val other = grouped["Other"]?.sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
-        if (!other.isNullOrEmpty()) ordered.add(AppGroup("cat:Other", "Other", other))
         return ordered
     }
 }

@@ -71,3 +71,13 @@ created: "2026-12-20"
 - In-folder long-press shows × badges with no Move dialog; × removes Kimi from Agents (7 apps,
   Other 41); reset restores.
 - ＋ Section creates "Work"; × on custom → Delete dialog; Reset cleans up.
+
+## Follow-up round (same day)
+- **No `Other` folder** ("other folder get rid of it no others needed"): `StockLayouts.appLibraryGroups`
+  no longer creates an `Other` bucket; unclassified apps, hidden-folder apps and apps removed from a
+  folder (override `__none__` = `StockLayouts.SECTION_NONE`) stay only in the App Drawer. The 12-folder
+  cap drops overflow folders without merging. Every remaining folder is hideable/deletable (×).
+- **Exiting edit mode** ("no way to get out of edit mode in folders"): prominent accent **Done** chip
+  in both Groups and folder modal; tapping empty Groups background exits; system Back exits folder
+  edit first, then closes the folder, then exits Groups edit. Root detector keyed on `editMode` so the
+  handler restarts with the tap-to-done gesture.

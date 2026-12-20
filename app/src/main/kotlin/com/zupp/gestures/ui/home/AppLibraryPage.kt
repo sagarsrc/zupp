@@ -1,6 +1,7 @@
 package com.zupp.gestures.ui.home
 
 import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -89,7 +90,6 @@ import kotlin.math.abs
 
 private const val GROUP_CARD_HEIGHT_DP = 124
 private const val MAX_GROUPS = 12
-private const val OTHER = "Other"
 
 /** iOS-style neutral gray remove control (white × in a gray circle). */
 private val IosRemoveGray = Color(0xFF8E8E93)
@@ -99,7 +99,7 @@ private val IosRemoveGray = Color(0xFF8E8E93)
  *  - hold anywhere on the pane (or the Edit chip) → jiggle mode
  *  - drag a card to reorder folders, ⊖ hides built-in folders / deletes custom ones
  *  - tap a folder → centered modal with its apps; in edit mode apps jiggle, ⊖ removes an app
- *    from the folder (moves it to Other), long-press-drag reorders apps
+ *    from the folder (returns to the App Drawer only), long-press-drag reorders apps
  *  - Reset folders restores automatic grouping.
  */
 @Composable
@@ -127,12 +127,12 @@ fun AppLibraryPage(
 ) {
     val groups = remember(apps, overrides, customSections, sectionOrder, groupOrder, hiddenSections) {
         val all = StockLayouts.appLibraryGroups(apps, overrides, customSections, sectionOrder)
-        val visible = withHiddenMergedIntoOther(all, hiddenSections)
-        val ordered = orderGroups(visible, groupOrder)
+            .filter { it.name !in hiddenSections }
+        val ordered = orderGroups(all, groupOrder)
         cappedGroups(ordered, customSections)
     }
     val allSectionNames = remember(customSections, hiddenSections) {
-        StockLayouts.builtInSectionNames.filter { it !in hiddenSections } + customSections + OTHER
+        StockLayouts.builtInSectionNames.filter { it !in hiddenSections } + customSections
     }
 
     var openGroupName by remember { mutableStateOf<String?>(null) }
@@ -141,6 +141,11 @@ fun AppLibraryPage(
     var showAddSection by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var removeCandidate by remember { mutableStateOf<StockLayouts.AppGroup?>(null) }
+
+    // System back in edit mode exits edit mode instead of leaving the launcher.
+    BackHandler(enabled = editMode && openGroupName == null) {
+        editMode = false
+    }
 
     // Leaving the Groups pane exits edit mode and closes the modal.
     LaunchedEffect(isCurrentPane) {
@@ -226,16 +231,28 @@ fun AppLibraryPage(
                     }
                 }
             }
-            // Hold on the pane background → edit mode. (Cards handle their own long-press.)
+            // Browse: hold the pane background → edit mode. Edit: tap empty background → done.
+            // (Cards consume their own downs so only background taps reach these handlers.)
             .then(
-                if (editMode) Modifier
-                else Modifier.pointerInput(Unit) {
-                    detectTapGestures(
-                        onLongPress = {
-                            haptic(HapticFeedbackConstants.LONG_PRESS)
-                            editMode = true
-                        },
-                    )
+                if (editMode) {
+                    // Keyed on editMode so the handler restarts with the new gesture.
+                    Modifier.pointerInput(editMode) {
+                        detectTapGestures(
+                            onTap = {
+                                haptic(HapticFeedbackConstants.CONTEXT_CLICK)
+                                editMode = false
+                            },
+                        )
+                    }
+                } else {
+                    Modifier.pointerInput(editMode) {
+                        detectTapGestures(
+                            onLongPress = {
+                                haptic(HapticFeedbackConstants.LONG_PRESS)
+                                editMode = true
+                            },
+                        )
+                    }
                 }
             ),
     ) {
@@ -264,7 +281,7 @@ fun AppLibraryPage(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (editMode) {
-                SmallChip(text = "Done", onClick = { editMode = false })
+                SmallChip(text = "Done", primary = true, onClick = { editMode = false })
                 SmallChip(text = "＋ Section", onClick = { showAddSection = true })
                 SmallChip(text = "Reset folders", onClick = { showResetConfirm = true })
             } else {
@@ -284,7 +301,7 @@ fun AppLibraryPage(
         }
 
         // Fixed-height 3-column grid (max 12 compact cards) so gaps keep passing touches to the
-        // gesture surface underneath on Home/Groups; overflow categories are merged into Other.
+        // gesture surface underneath on Home/Groups; overflow folders are simply omitted.
         Column(
             modifier = Modifier.fillMaxWidth().weight(1f),
             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -296,16 +313,15 @@ fun AppLibraryPage(
                 ) {
                     rowGroups.forEachIndexed { col, group ->
                         val index = rowIdx * 3 + col
-                        val isOther = group.name == OTHER
                         val isCustom = group.name in customSections
                         GroupCard(
                             group = group,
                             index = index,
                             themedIcons = themedIcons,
                             editMode = editMode,
-                            showBadge = editMode && !isOther,
+                            showBadge = editMode,
                             badgeIsDelete = isCustom,
-                            draggable = editMode && !isOther,
+                            draggable = editMode,
                             isDragging = cardDragFrom == index,
                             dragOffset = if (cardDragFrom == index) cardDragOffset else Offset.Zero,
                             isDropTarget = cardDragFrom != null &&
@@ -340,7 +356,7 @@ fun AppLibraryPage(
                                 val from = cardDragFrom
                                 if (from != null && cardBounds.isNotEmpty()) {
                                     cardDragHover = groups.indices
-                                        .filter { it != from && groups.getOrNull(it)?.name != OTHER }
+                                        .filter { it != from }
                                         .minByOrNull { i ->
                                             val r = cardBounds[i] ?: return@minByOrNull Float.MAX_VALUE
                                             val cx = r.center.x - ptr.x
@@ -357,8 +373,6 @@ fun AppLibraryPage(
                                     val names = groups.map { it.name }.toMutableList()
                                     val item = names.removeAt(i)
                                     names.add(target.coerceIn(0, names.size), item)
-                                    // "Other" is the overflow bucket: keep it last.
-                                    if (names.remove(OTHER)) names.add(OTHER)
                                     onReorderGroups(names)
                                     haptic(HapticFeedbackConstants.CONTEXT_CLICK)
                                 } else if (!moved) {
@@ -386,10 +400,12 @@ fun AppLibraryPage(
         var appDragOffset by remember(openGroup.name) { mutableStateOf(Offset.Zero) }
         var appDragHover by remember(openGroup.name) { mutableStateOf<Int?>(null) }
         val appBounds = remember(openGroup.name) { mutableMapOf<Int, Rect>() }
-        val canRemoveApps = openGroup.name != OTHER
+        val canRemoveApps = true
 
         Dialog(
-            onDismissRequest = { openGroupName = null },
+            onDismissRequest = {
+                if (modalEdit) modalEdit = false else openGroupName = null
+            },
             properties = DialogProperties(
                 usePlatformDefaultWidth = false,
                 decorFitsSystemWindows = false,
@@ -402,7 +418,9 @@ fun AppLibraryPage(
                     .clickable(
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
-                        onClick = { openGroupName = null },
+                        onClick = {
+                            if (modalEdit) modalEdit = false else openGroupName = null
+                        },
                     ),
                 contentAlignment = Alignment.Center,
             ) {
@@ -444,6 +462,7 @@ fun AppLibraryPage(
                         }
                         SmallChip(
                             text = if (modalEdit) "Done" else "Edit",
+                            primary = modalEdit,
                             onClick = {
                                 modalEdit = !modalEdit
                                 if (modalEdit) haptic(HapticFeedbackConstants.LONG_PRESS)
@@ -504,7 +523,7 @@ fun AppLibraryPage(
                                                     .filter { it.key != app.key }
                                                     .map { it.packageName }
                                                 onReorderSection(openGroup.name, remaining)
-                                                onSetSection(app.packageName, OTHER)
+                                                onSetSection(app.packageName, StockLayouts.SECTION_NONE)
                                             },
                                             onDragStart = { i ->
                                                 haptic(HapticFeedbackConstants.LONG_PRESS)
@@ -595,7 +614,7 @@ fun AppLibraryPage(
             titleContentColor = ZuppColors.Text,
             textContentColor = ZuppColors.Muted,
             title = { Text("Delete folder “${candidate.name}”?") },
-            text = { Text("The folder is removed; its apps go back to automatic folders (or Other).") },
+            text = { Text("The folder is removed; its apps go back to automatic folders, and stay in the App Drawer if unclassified.") },
             confirmButton = {
                 TextButton(onClick = {
                     onRemoveSection(candidate.name)
@@ -635,87 +654,43 @@ fun AppLibraryPage(
     }
 }
 
-/** Apps in hidden folders fall back to Other so they never vanish from the Groups pane. */
-private fun withHiddenMergedIntoOther(
-    groups: List<StockLayouts.AppGroup>,
-    hiddenSections: Set<String>,
-): List<StockLayouts.AppGroup> {
-    if (hiddenSections.isEmpty()) return groups
-    val hiddenApps = groups.filter { it.name in hiddenSections }.flatMap { it.apps }
-    val visible = groups.filter { it.name !in hiddenSections }
-    if (hiddenApps.isEmpty()) return visible
-    val merged = (visible.firstOrNull { it.name == OTHER }?.apps.orEmpty() + hiddenApps)
-        .distinctBy { it.key }
-        .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
-    val other = StockLayouts.AppGroup("cat:$OTHER", OTHER, merged)
-    return if (visible.any { it.name == OTHER }) {
-        visible.map { if (it.name == OTHER) other else it }
-    } else {
-        visible + other
-    }
-}
-
-/** Applies the user's explicit folder order; "Other" always stays last. */
+// Order strategy: apply the user's explicit folder order (unknown folders keep default order).
 private fun orderGroups(
     groups: List<StockLayouts.AppGroup>,
     groupOrder: List<String>,
 ): List<StockLayouts.AppGroup> {
     if (groupOrder.isEmpty()) return groups
     val index = groupOrder.withIndex().associate { it.value to it.index }
-    return groups.sortedWith(
-        compareBy(
-            { if (it.name == OTHER) 1 else 0 },
-            { index[it.name] ?: Int.MAX_VALUE },
-            { if (it.name == OTHER) 0 else 1 },
-        )
-    )
+    return groups.sortedWith(compareBy { index[it.name] ?: Int.MAX_VALUE })
 }
 
+// 12-folder cap: custom folders get priority; overflow folders are simply not shown (their apps
+// stay in the App Drawer, and Reset restores defaults).
 private fun cappedGroups(
     groups: List<StockLayouts.AppGroup>,
     customSections: List<String>,
 ): List<StockLayouts.AppGroup> {
     if (groups.size <= MAX_GROUPS) return groups
-    // Keep custom folders and "Other" first, fill remaining slots with built-in folders in
-    // order, and merge dropped built-in folders' apps into "Other".
     val custom = groups.filter { it.name in customSections }
-    val other = groups.firstOrNull { it.name == OTHER }
-    val builtIn = groups.filter { it.name !in customSections && it.name != OTHER }
-    val room = (MAX_GROUPS - custom.size - (if (other != null) 1 else 0)).coerceAtLeast(0)
-    val keptBuiltIn = builtIn.take(room)
-    val droppedApps = builtIn.drop(room).flatMap { it.apps }
-    val mergedOther = (if (other != null) other.apps else emptyList()) + droppedApps
-    val result = ArrayList<StockLayouts.AppGroup>()
-    val keptNames = (keptBuiltIn + custom).map { it.name }.toSet()
-    for (g in groups) {
-        if (g.name in keptNames) result.add(g)
-    }
-    if (mergedOther.isNotEmpty()) {
-        result.add(
-            StockLayouts.AppGroup(
-                id = "cat:$OTHER",
-                name = OTHER,
-                apps = mergedOther.distinctBy { it.key }
-                    .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label }),
-            )
-        )
-    }
-    return result.take(MAX_GROUPS)
+    val builtIn = groups.filter { it.name !in customSections }
+    val room = (MAX_GROUPS - custom.size).coerceAtLeast(0)
+    val keep = (builtIn.take(room) + custom).map { it.name }.toSet()
+    return groups.filter { it.name in keep }
 }
 
 @Composable
-private fun SmallChip(text: String, onClick: () -> Unit) {
+private fun SmallChip(text: String, primary: Boolean = false, onClick: () -> Unit) {
     Text(
         text = text,
         style = MaterialTheme.typography.labelMedium,
-        color = ZuppColors.Text,
+        color = if (primary) ZuppColors.Ink else ZuppColors.Text,
         maxLines = 1,
         modifier = Modifier
             .clip(RoundedCornerShape(50))
-            .background(ZuppColors.PanelHi)
-            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
+            .background(if (primary) ZuppColors.Accent else ZuppColors.PanelHi)
+            .border(1.dp, if (primary) ZuppColors.Accent else ZuppColors.Stroke, RoundedCornerShape(50))
             .clickable(onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 7.dp),
+            .padding(horizontal = 14.dp, vertical = 8.dp),
     )
 }
 
@@ -779,9 +754,12 @@ private fun GroupCard(
             }
             .then(
                 when {
-                    draggable -> Modifier.pointerInput(group.name, index) {
+                    draggable -> Modifier.pointerInput(group.name, index, draggable) {
                         awaitEachGesture {
                             val down = awaitFirstDown(requireUnconsumed = false)
+                            // Claim the down so the pane-background "tap = done" detector ignores
+                            // taps on cards.
+                            down.consume()
                             val downRoot = coordsRef[0]?.localToRoot(down.position) ?: down.position
                             val slop = viewConfiguration.touchSlop
                             var total = Offset.Zero
@@ -822,10 +800,10 @@ private fun GroupCard(
                             }
                         }
                     }
-                    editMode -> Modifier.pointerInput(group.name, index) {
+                    editMode -> Modifier.pointerInput(group.name, index, editMode) {
                         detectTapGestures(onTap = { onClickLatest() })
                     }
-                    else -> Modifier.pointerInput(group.name, index) {
+                    else -> Modifier.pointerInput(group.name, index, editMode) {
                         detectTapGestures(
                             onTap = { onClickLatest() },
                             onLongPress = { onEnterEditLatest() },

@@ -92,7 +92,7 @@ class AppSectionRepository private constructor(context: Context) {
 
     @Synchronized
     fun hideSection(name: String) {
-        if (name.isBlank() || name == "Other") return
+        if (name.isBlank()) return
         val next = mutableHiddenSections.value + name
         mutableHiddenSections.value = next
         try {
