@@ -20,6 +20,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Info
@@ -92,11 +94,14 @@ fun SettingsScreen(
     onOpenOnboarding: () -> Unit,
     onOpenAccessibilitySetup: () -> Unit,
     onOpenPractice: () -> Unit,
+    onExportConfig: () -> Unit,
+    onImportConfig: () -> Unit,
     onReset: () -> Unit,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var showResetDialog by remember { mutableStateOf(false) }
+    var showImportDialog by remember { mutableStateOf(false) }
     val setupComplete = isDefaultLauncher && isAccessibilityEnabled
     val dockCount = dockPackages.size.coerceIn(0, MAX_DOCK_APPS)
 
@@ -385,6 +390,28 @@ fun SettingsScreen(
                     }
                 }
 
+                // ---- Backup & restore ----
+                item(key = "backup_label") {
+                    SectionLabel("Backup & restore", modifier = Modifier.padding(top = 6.dp))
+                }
+                item(key = "backup") {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        SystemRow(
+                            title = "Save configuration",
+                            subtitle = "Export gestures, layout, groups and settings to a file",
+                            icon = Icons.Rounded.Save,
+                            onClick = onExportConfig,
+                        )
+                        ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                        SystemRow(
+                            title = "Import configuration",
+                            subtitle = "Restore everything from a saved Zupp backup",
+                            icon = Icons.Rounded.Download,
+                            onClick = { showImportDialog = true },
+                        )
+                    }
+                }
+
                 // ---- Reset ----
                 item(key = "reset") {
                     GlassCard(
@@ -417,6 +444,37 @@ fun SettingsScreen(
                 }
             }
         }
+    }
+
+    if (showImportDialog) {
+        AlertDialog(
+            onDismissRequest = { showImportDialog = false },
+            containerColor = ZuppColors.Panel,
+            titleContentColor = ZuppColors.Text,
+            textContentColor = ZuppColors.Muted,
+            title = { Text(text = "Import configuration?") },
+            text = {
+                Text(
+                    text = "Gestures, home layout, groups, dock and preferences are replaced by the backup and Zupp restarts.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showImportDialog = false
+                        onImportConfig()
+                    },
+                ) {
+                    Text(text = "Import", color = ZuppColors.Accent)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showImportDialog = false }) {
+                    Text(text = "Cancel", color = ZuppColors.Muted)
+                }
+            },
+        )
     }
 
     if (showResetDialog) {

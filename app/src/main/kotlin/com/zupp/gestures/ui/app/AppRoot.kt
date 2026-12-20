@@ -7,6 +7,8 @@ import android.net.Uri
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
@@ -59,6 +61,7 @@ import com.zupp.gestures.core.model.ActionRequirement
 import com.zupp.gestures.core.model.ActionSpec
 import com.zupp.gestures.core.model.GestureId
 import com.zupp.gestures.data.AppInfo
+import com.zupp.gestures.data.ConfigBackup
 import com.zupp.gestures.data.AppRepository
 import com.zupp.gestures.data.AppSectionRepository
 import com.zupp.gestures.data.HomeItem
@@ -88,6 +91,24 @@ import com.zupp.gestures.ui.theme.ZuppColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Locale
+
+/**
+ * Restarts the launcher process after a configuration import so every repository (workspace,
+ * sections, settings, usage, recents) reloads from the restored preferences.
+ */
+private fun restartLauncher(context: Context) {
+    try {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
+        }
+        context.startActivity(intent)
+    } catch (_: Exception) {
+        // Fall through to killing the process; Android restarts the home activity.
+    }
+    android.os.Process.killProcess(android.os.Process.myPid())
+}
 
 private enum class Screen { HOME, SETTINGS, ONBOARDING, PRACTICE }
 
@@ -128,6 +149,33 @@ fun AppRoot(settings: SettingsRepository) {
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val exportConfigLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri != null) {
+            val ok = ConfigBackup.exportTo(context, uri)
+            scope.launch {
+                snackbarHostState.showSnackbar(
+                    if (ok) "Configuration saved" else "Couldn't save configuration",
+                )
+            }
+        }
+    }
+    val importConfigLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri != null) {
+            val ok = ConfigBackup.importFrom(context, uri)
+            if (ok) {
+                restartLauncher(context)
+            } else {
+                scope.launch {
+                    snackbarHostState.showSnackbar("Couldn't import: not a valid Zupp backup")
+                }
+            }
+        }
+    }
 
     val bindings by settings.bindings.collectAsStateWithLifecycle()
     val dockPackages by settings.dockPackages.collectAsStateWithLifecycle()
@@ -575,6 +623,13 @@ fun AppRoot(settings: SettingsRepository) {
                     onOpenPractice = {
                         practiceFrom = Screen.SETTINGS
                         screen = Screen.PRACTICE
+                    },
+                    onExportConfig = {
+                        val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(java.util.Date())
+                        exportConfigLauncher.launch("zupp-backup-$stamp.json")
+                    },
+                    onImportConfig = {
+                        importConfigLauncher.launch(arrayOf("application/json", "text/plain", "*/*"))
                     },
                     onReset = { settings.resetBindings() },
                     onBack = { screen = Screen.HOME },

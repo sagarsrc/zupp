@@ -68,6 +68,44 @@ object PermissionChecker {
     }
 
     /**
+     * Temporarily turns Zupp's accessibility service off (used before launching banking /
+     * payment apps so their security checks don't block the user). Only works when
+     * WRITE_SECURE_SETTINGS is granted so the launcher can restore it on return.
+     */
+    fun pauseAccessibility(context: Context): Boolean {
+        if (!canAutoEnableAccessibility(context)) return false
+        return try {
+            val cr = context.contentResolver
+            val component = ComponentName(context, ZuppAccessibilityService::class.java)
+            val current = Settings.Secure.getString(
+                cr,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+            ).orEmpty()
+            val remaining = current.split(':')
+                .filter { it.isNotBlank() }
+                .filter { ComponentName.unflattenFromString(it) != component }
+            Settings.Secure.putString(
+                cr,
+                Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES,
+                remaining.joinToString(":"),
+            )
+            if (remaining.isEmpty()) {
+                Settings.Secure.putInt(cr, Settings.Secure.ACCESSIBILITY_ENABLED, 0)
+            }
+            ZuppAccessibilityService.instance?.let { service ->
+                ZuppAccessibilityService.instance = null
+                try {
+                    service.disableSelf()
+                } catch (_: Exception) {
+                }
+            }
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /**
      * Restores Zupp's accessibility service in Settings.Secure when WRITE_SECURE_SETTINGS has
      * been granted (e.g. via `adb shell pm grant`). Normal installs fall back to the banner /
      * Settings toggle because Android forbids apps from enabling accessibility themselves.
