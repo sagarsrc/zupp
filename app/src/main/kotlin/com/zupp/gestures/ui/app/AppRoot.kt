@@ -419,6 +419,11 @@ fun AppRoot(settings: SettingsRepository) {
                 refreshPermissions()
                 if (!appsLoaded || apps.isEmpty()) appsReloadKey++
             }
+            // Leaving the launcher (app launched, screen off, switched away) closes any open
+            // folder so returning home never restores a stale folder sheet.
+            if (event == Lifecycle.Event.ON_STOP) {
+                openFolder = null
+            }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
@@ -750,7 +755,10 @@ fun AppRoot(settings: SettingsRepository) {
                 badges = badges,
                 showBadges = showBadges,
                 themedIcons = themedIcons,
-                onOpenApp = { app -> launchApp(app) },
+                onOpenApp = { app ->
+                    openFolder = null
+                    launchApp(app)
+                },
                 onLongPressApp = { app -> contextMenuApp = app },
                 onIconSwipe = { gesture, _ -> executeGesture(gesture) },
                 onRename = { name ->

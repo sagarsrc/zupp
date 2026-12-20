@@ -2,6 +2,10 @@ package com.zupp.gestures.ui.home
 
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.runtime.DisposableEffect
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -145,6 +149,18 @@ fun AppLibraryPage(
     // System back in edit mode exits edit mode instead of leaving the launcher.
     BackHandler(enabled = editMode && openGroupName == null) {
         editMode = false
+    }
+
+    // Returning from another app (or leaving the launcher) closes the folder modal.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                openGroupName = null
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Leaving the Groups pane exits edit mode and closes the modal.
@@ -515,7 +531,12 @@ fun AppLibraryPage(
                                             isDropTarget = appDragFrom != null &&
                                                 appDragHover == index && appDragFrom != index,
                                             onTap = {
-                                                if (modalEdit) moveTarget = app else onOpenApp(app)
+                                                if (modalEdit) {
+                                                    moveTarget = app
+                                                } else {
+                                                    openGroupName = null
+                                                    onOpenApp(app)
+                                                }
                                             },
                                             onRemove = {
                                                 haptic(HapticFeedbackConstants.CONTEXT_CLICK)
