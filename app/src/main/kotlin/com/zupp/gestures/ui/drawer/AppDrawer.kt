@@ -83,6 +83,7 @@ import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.ui.components.EmptyState
 import com.zupp.gestures.ui.components.SectionLabel
 import com.zupp.gestures.ui.components.ZuppDivider
+import com.zupp.gestures.ui.home.PaneGear
 import com.zupp.gestures.ui.theme.ZuppColors
 import kotlinx.coroutines.launch
 import kotlin.math.abs
@@ -143,6 +144,7 @@ fun AppDrawer(
     onOpenApp: (AppInfo) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     onSearch: () -> Unit,
+    onOpenSettings: () -> Unit,
     onPaneDrag: (Float) -> Unit,
     onPaneDragEnd: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -216,12 +218,17 @@ fun AppDrawer(
             },
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp, bottom = 12.dp)) {
-                SearchPill(
-                    onSearch = onSearch,
+                // Search pill and gear share one row: same 20dp gutter, vertically centred.
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 72.dp, top = 14.dp, bottom = 10.dp),
-                )
+                        .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    SearchPill(onSearch = onSearch, modifier = Modifier.weight(1f))
+                    PaneGear(onClick = onOpenSettings)
+                }
 
                 if (index.items.isEmpty()) {
                     Box(

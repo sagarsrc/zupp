@@ -12,7 +12,6 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
-import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -353,6 +352,7 @@ fun HomeScreen(
                                 onSetSection = onSetSection,
                                 onAddSection = onAddSection,
                                 onRemoveSection = onRemoveSection,
+                                onOpenSettings = currentSettings,
                                 onPaneDrag = onDrag,
                                 onPaneDragEnd = onDragEnd,
                                 modifier = Modifier.fillMaxSize().padding(top = 4.dp),
@@ -390,6 +390,13 @@ fun HomeScreen(
                                         )
                                     }
                                 }
+                                // Gear lives inside the Home pane slot so it slides with the pane.
+                                PaneGear(
+                                    onClick = currentSettings,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 14.dp, end = 20.dp),
+                                )
                             }
                         }
                             // Last slot: App Drawer.
@@ -460,50 +467,7 @@ fun HomeScreen(
                 }
             }
 
-        // Floating gear: fades out while the strip moves so it never sits on sliding content.
-        FloatingGear(motionState = motionState, onClick = currentSettings)
         }
-}
-
-/** Floating gear at the top-right; fades out while the pane strip is moving. */
-@Composable
-private fun FloatingGear(
-    motionState: State<Boolean>,
-    onClick: () -> Unit,
-) {
-    val moving = motionState.value
-    val alpha by animateFloatAsState(
-        targetValue = if (moving) 0f else 1f,
-        animationSpec = tween(140),
-        label = "gearAlpha",
-    )
-    Box(
-        modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-        contentAlignment = Alignment.TopEnd,
-    ) {
-        Box(
-            modifier = Modifier
-                .padding(top = 10.dp, end = 16.dp)
-                .size(44.dp)
-                .graphicsLayer { this.alpha = alpha }
-                .clip(CircleShape)
-                .background(ZuppColors.PanelHi)
-                .border(1.dp, ZuppColors.Stroke, CircleShape)
-                .clickable(enabled = !moving, onClick = onClick)
-                .semantics {
-                    role = Role.Button
-                    contentDescription = "Zupp settings"
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = Icons.Rounded.Settings,
-                contentDescription = null,
-                tint = ZuppColors.Text,
-                modifier = Modifier.size(20.dp),
-            )
-        }
-    }
 }
 
 /** Plain drag bookkeeping for the pane strip (never read during composition). */

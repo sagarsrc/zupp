@@ -644,6 +644,10 @@ fun AppRoot(settings: SettingsRepository) {
                             },
                             onLongPressApp = { app -> contextMenuApp = app },
                             onSearch = { overlay = Overlay.SEARCH },
+                            onOpenSettings = {
+                                overlay = Overlay.NONE
+                                screen = Screen.SETTINGS
+                            },
                             onPaneDrag = onDrag,
                             onPaneDragEnd = onDragEnd,
                         )

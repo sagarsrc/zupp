@@ -90,6 +90,7 @@ fun AppLibraryPage(
     onSetSection: (String, String?) -> Unit,
     onAddSection: (String) -> Unit,
     onRemoveSection: (String) -> Unit,
+    onOpenSettings: () -> Unit,
     onPaneDrag: (Float) -> Unit,
     onPaneDragEnd: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -165,16 +166,23 @@ fun AppLibraryPage(
                 }
             },
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(top = 14.dp)) {
-            Text("Groups", style = MaterialTheme.typography.headlineSmall, color = ZuppColors.Text)
-            Spacer(Modifier.height(2.dp))
-            Text(
-                text = "${apps.size} apps · ${groups.size} sections",
-                style = MaterialTheme.typography.labelMedium,
-                color = ZuppColors.Muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Groups", style = MaterialTheme.typography.headlineSmall, color = ZuppColors.Text)
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${apps.size} apps · ${groups.size} sections",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ZuppColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            Spacer(Modifier.width(12.dp))
+            PaneGear(onClick = onOpenSettings)
         }
 
         Row(
