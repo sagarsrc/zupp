@@ -64,6 +64,7 @@ import com.zupp.gestures.data.AppSectionRepository
 import com.zupp.gestures.data.HomeItem
 import com.zupp.gestures.data.HomePage
 import com.zupp.gestures.data.NotificationBadges
+import com.zupp.gestures.data.AppUsageRepository
 import com.zupp.gestures.data.RecentAppsRepository
 import com.zupp.gestures.data.SettingsRepository
 import com.zupp.gestures.data.StockLayouts
@@ -140,6 +141,8 @@ fun AppRoot(settings: SettingsRepository) {
     val workspace by workspaceRepository.state.collectAsStateWithLifecycle()
     val recentRepository = remember(context) { RecentAppsRepository.get(context.applicationContext) }
     val recentKeys by recentRepository.recentKeys.collectAsStateWithLifecycle()
+    val usageRepository = remember(context) { AppUsageRepository.get(context.applicationContext) }
+    val appUsage by usageRepository.usage.collectAsStateWithLifecycle()
     val sectionRepository = remember(context) { AppSectionRepository.get(context.applicationContext) }
     val sectionOverrides by sectionRepository.overrides.collectAsStateWithLifecycle()
     val customSections by sectionRepository.customSections.collectAsStateWithLifecycle()
@@ -276,6 +279,7 @@ fun AppRoot(settings: SettingsRepository) {
 
     fun launchApp(app: AppInfo) {
         recentRepository.record(app)
+        usageRepository.record(app)
         appActions.launchApp(app.packageName, app.activityName)
     }
 
@@ -641,9 +645,11 @@ fun AppRoot(settings: SettingsRepository) {
                         overlay = Overlay.NONE
                         screen = Screen.SETTINGS
                     },
-                    drawerContent = { onDrag, onDragEnd ->
+                    drawerContent = { onDrag, onDragEnd, isCurrentPane ->
                         AppDrawer(
                             apps = apps,
+                            usage = appUsage,
+                            isCurrentPane = isCurrentPane,
                             badges = badges,
                             showBadges = showBadges,
                             themedIcons = themedIcons,

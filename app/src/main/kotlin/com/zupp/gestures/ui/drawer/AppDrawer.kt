@@ -86,6 +86,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.zupp.gestures.core.model.GestureId
 import com.zupp.gestures.data.AppInfo
+import com.zupp.gestures.data.AppRanking
+import com.zupp.gestures.data.AppUsage
 import com.zupp.gestures.ui.components.EmptyState
 import com.zupp.gestures.ui.components.SectionLabel
 import com.zupp.gestures.ui.components.ZuppDivider
@@ -96,9 +98,12 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private val DrawerTileCorner = RoundedCornerShape(18.dp)
+private const val TOP_APPS_LIMIT = 8
 
 /** One row in the flattened grid model: either a letter header or an app cell. */
 private sealed interface DrawerItem {
+    data object TopHeader : DrawerItem
+    data class TopApp(val app: AppInfo) : DrawerItem
     data class Header(val letter: String) : DrawerItem
     data class App(val app: AppInfo) : DrawerItem
 }
@@ -108,7 +113,7 @@ private data class DrawerIndex(
     val letters: List<String>,
     val headerIndex: Map<String, Int>,
     /** Section letter for every item index (headers and apps) — drives the scroll hint. */
-    val letterAtItem: List<String>,
+    val letterAtItem: List<String?>,
 )
 
 private fun displayLabel(app: AppInfo): String =
@@ -130,7 +135,7 @@ private fun buildIndex(apps: List<AppInfo>): DrawerIndex {
         .toSortedMap(comparator)
 
     val items = ArrayList<DrawerItem>()
-    val letterAtItem = ArrayList<String>()
+    val letterAtItem = ArrayList<String?>()
     val headerIndex = LinkedHashMap<String, Int>()
     grouped.forEach { (letter, list) ->
         headerIndex[letter] = items.size
@@ -157,6 +162,8 @@ private fun buildIndex(apps: List<AppInfo>): DrawerIndex {
 @Composable
 fun AppDrawer(
     apps: List<AppInfo>,
+    usage: Map<String, AppUsage>,
+    isCurrentPane: Boolean,
     badges: Map<String, Int>,
     showBadges: Boolean,
     themedIcons: Boolean,
@@ -170,15 +177,42 @@ fun AppDrawer(
 ) {
     val snapshot = apps.toList()
     val index = remember(snapshot) { buildIndex(snapshot) }
+    // Mixed LRU + most-used ranking, recomputed when usage changes and when the drawer opens.
+    val topApps = remember(snapshot, usage, isCurrentPane) {
+        val byKey = snapshot.associateBy { it.key }
+        AppRanking.rank(snapshot.map { it.key }, usage, System.currentTimeMillis(), TOP_APPS_LIMIT)
+            .mapNotNull { byKey[it] }
+    }
+    val displayItems = remember(index, topApps) {
+        if (topApps.isEmpty()) {
+            index.items
+        } else {
+            buildList(index.items.size + topApps.size + 1) {
+                add(DrawerItem.TopHeader)
+                topApps.forEach { add(DrawerItem.TopApp(it)) }
+                addAll(index.items)
+            }
+        }
+    }
+    val topOffset = if (topApps.isEmpty()) 0 else 1 + topApps.size
+    val displayHeaderIndex = remember(index, topOffset) {
+        if (topOffset == 0) index.headerIndex
+        else index.headerIndex.mapValues { it.value + topOffset }
+    }
+    val displayLetterAtItem = remember(index, topApps, topOffset) {
+        if (topOffset == 0) index.letterAtItem
+        else List<String?>(topOffset) { null } + index.letterAtItem
+    }
     val badgeMap = remember(badges) { badges.toMap() }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val view = LocalView.current
     // Letter currently at the top of the grid (for the scroll hint while browsing).
-    val currentLetter by remember(index, gridState) {
+    val currentLetter by remember(index, displayLetterAtItem, gridState) {
         derivedStateOf {
             val i = gridState.firstVisibleItemIndex
-            index.letterAtItem.getOrNull(i.coerceIn(0, (index.letterAtItem.size - 1).coerceAtLeast(0)))
+            val list = displayLetterAtItem
+            list.getOrNull(i.coerceIn(0, (list.size - 1).coerceAtLeast(0)))
         }
     }
     var railActive by remember(index) { mutableStateOf<String?>(null) }
@@ -299,15 +333,17 @@ fun AppDrawer(
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             items(
-                                items = index.items,
+                                items = displayItems,
                                 key = { item ->
                                     when (item) {
+                                        DrawerItem.TopHeader -> "top_header"
+                                        is DrawerItem.TopApp -> "top:${item.app.key}"
                                         is DrawerItem.Header -> "header:${item.letter}"
                                         is DrawerItem.App -> "app:${item.app.key}"
                                     }
                                 },
                                 span = { item ->
-                                    if (item is DrawerItem.Header) {
+                                    if (item is DrawerItem.Header || item is DrawerItem.TopHeader) {
                                         GridItemSpan(maxLineSpan)
                                     } else {
                                         GridItemSpan(1)
@@ -315,6 +351,17 @@ fun AppDrawer(
                                 },
                             ) { item ->
                                 when (item) {
+                                    DrawerItem.TopHeader -> SectionLabel(
+                                        text = "Top apps",
+                                        modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                                    )
+                                    is DrawerItem.TopApp -> DrawerAppCell(
+                                        app = item.app,
+                                        showBadge = showBadges && (badgeMap[item.app.packageName] ?: 0) > 0,
+                                        themedIcons = themedIcons,
+                                        onOpenApp = onOpenApp,
+                                        onLongPressApp = onLongPressApp,
+                                    )
                                     is DrawerItem.Header -> SectionLabel(
                                         text = item.letter,
                                         modifier = Modifier.padding(start = 4.dp, top = 6.dp),
@@ -336,7 +383,7 @@ fun AppDrawer(
                                 currentLetter = currentLetter,
                                 onActiveChange = { railActive = it },
                                 onJump = { letter ->
-                                    index.headerIndex[letter]?.let { target ->
+                                    displayHeaderIndex[letter]?.let { target ->
                                         scope.launch {
                                             // Immediate while scrubbing; no queued animations.
                                             gridState.scrollToItem(target)

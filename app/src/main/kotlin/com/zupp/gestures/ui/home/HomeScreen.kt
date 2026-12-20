@@ -146,6 +146,7 @@ fun HomeScreen(
     drawerContent: @Composable (
         onPaneDrag: (Float) -> Unit,
         onPaneDragEnd: (Float, Float) -> Unit,
+        isCurrentPane: Boolean,
     ) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -416,7 +417,7 @@ fun HomeScreen(
                         }
                             // Last slot: App Drawer.
                             Box(Modifier.width(widthDp).fillMaxHeight()) {
-                                drawerContent(onDrag, onDragEnd)
+                                drawerContent(onDrag, onDragEnd, pane == pages.size + 1)
                             }
                         }
                     }
