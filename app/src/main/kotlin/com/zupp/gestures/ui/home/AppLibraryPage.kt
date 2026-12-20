@@ -38,6 +38,13 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import kotlin.math.abs
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -88,10 +95,50 @@ fun AppLibraryPage(
     var editMode by remember { mutableStateOf(false) }
     var showAddSection by remember { mutableStateOf(false) }
     var removeCandidate by remember { mutableStateOf<StockLayouts.AppGroup?>(null) }
+    // Swipe left anywhere on the Groups pane (cards included) to slide back to Home.
+    val goHomeLatest by rememberUpdatedState(onGoHome)
+    val dragX = remember { mutableStateOf(0f) }
+    val goHomePx = with(LocalDensity.current) { 56.dp.toPx() }
 
     val openGroup = openGroupName?.let { name -> groups.firstOrNull { it.name == name } }
 
-    Column(modifier = modifier.fillMaxSize().padding(horizontal = 20.dp)) {
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 20.dp)
+            .graphicsLayer { translationX = dragX.value * 0.35f }
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = viewConfiguration.touchSlop
+                    var tracking = false
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val dx = change.position.x - down.position.x
+                        val dy = change.position.y - down.position.y
+                        if (!tracking) {
+                            if (dx < -slop && abs(dx) > abs(dy) * 1.5f) {
+                                tracking = true
+                            } else if (abs(dy) > slop) {
+                                break
+                            }
+                        }
+                        if (tracking) {
+                            dragX.value = dx.coerceAtMost(0f)
+                            change.consume()
+                            if (!change.pressed) {
+                                if (dx <= -goHomePx) goHomeLatest() else dragX.value = 0f
+                                break
+                            }
+                        } else if (!change.pressed) {
+                            break
+                        }
+                    }
+                    dragX.value = 0f
+                }
+            },
+    ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
             verticalAlignment = Alignment.CenterVertically,

@@ -1,6 +1,8 @@
 package com.zupp.gestures.ui.home
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -102,6 +104,7 @@ fun Workspace(
     onLongPressApp: (AppInfo) -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
     onFolderSwipe: () -> Unit,
+    onPaneSwipe: (Int) -> Unit,
     onWorkspaceChange: (List<HomePage>) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
     modifier: Modifier = Modifier,
@@ -244,6 +247,7 @@ fun Workspace(
                                             onLongPressApp = onLongPressApp,
                                             onIconSwipe = onIconSwipe,
                                             onFolderSwipe = onFolderSwipe,
+                                            onPaneSwipe = onPaneSwipe,
                                             onOpenFolder = onOpenFolder,
                                             onDragStart = { pos ->
                                                 dragState.value = DragState(item, page.id, index, pos)
@@ -340,6 +344,7 @@ private fun WorkspaceCell(
     onLongPressApp: (AppInfo) -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
     onFolderSwipe: () -> Unit,
+    onPaneSwipe: (Int) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
     onDragStart: (Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
@@ -347,6 +352,12 @@ private fun WorkspaceCell(
     onDragCancel: () -> Unit,
 ) {
     val key = "${page.id}#$index#${item.itemId}"
+    val pressed = remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed.value) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 800f),
+        label = "tilePress",
+    )
     when (item) {
         is HomeItem.App -> {
             val app = appsByKey[item.ref.key]
@@ -355,6 +366,10 @@ private fun WorkspaceCell(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
                     .workspaceTileGestures(
                         key = key,
                         isFolder = false,
@@ -362,6 +377,8 @@ private fun WorkspaceCell(
                         onTap = { if (app != null) onOpenApp(app) },
                         onSwipe = { gesture -> if (app != null) onIconSwipe(gesture, app) },
                         onLongPress = { if (app != null) onLongPressApp(app) },
+                        onPaneSwipe = onPaneSwipe,
+                        onPressChanged = { pressed.value = it },
                         onDragStart = onDragStart,
                         onDragMove = onDragMove,
                         onDragEnd = onDragEnd,
@@ -394,6 +411,10 @@ private fun WorkspaceCell(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .graphicsLayer {
+                        scaleX = pressScale
+                        scaleY = pressScale
+                    }
                     .workspaceTileGestures(
                         key = key,
                         isFolder = true,
@@ -401,6 +422,8 @@ private fun WorkspaceCell(
                         onTap = { onOpenFolder(page, item) },
                         onSwipe = { onFolderSwipe() },
                         onLongPress = {},
+                        onPaneSwipe = onPaneSwipe,
+                        onPressChanged = { pressed.value = it },
                         onDragStart = onDragStart,
                         onDragMove = onDragMove,
                         onDragEnd = onDragEnd,
@@ -659,6 +682,8 @@ private fun Modifier.workspaceTileGestures(
     onTap: () -> Unit,
     onSwipe: (GestureId) -> Unit,
     onLongPress: () -> Unit,
+    onPaneSwipe: (Int) -> Unit,
+    onPressChanged: (Boolean) -> Unit,
     onDragStart: (Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
@@ -675,6 +700,8 @@ private fun Modifier.workspaceTileGestures(
     val dragEndState = rememberUpdatedState(onDragEnd)
     val dragCancelState = rememberUpdatedState(onDragCancel)
     val hapticsState = rememberUpdatedState(hapticsEnabled)
+    val paneSwipeState = rememberUpdatedState(onPaneSwipe)
+    val pressState = rememberUpdatedState(onPressChanged)
 
     return this
         .onGloballyPositioned { coordsRef[0] = it }
@@ -682,13 +709,11 @@ private fun Modifier.workspaceTileGestures(
             val slop = viewConfiguration.touchSlop
             val swipePx = 24.dp.toPx()
             val folderSwipePx = 16.dp.toPx()
-            fun isSwipeDelta(delta: Offset): Boolean {
-                val distance = delta.getDistance()
-                return if (isFolder) {
-                    distance >= folderSwipePx
-                } else {
-                    abs(delta.y) >= swipePx && abs(delta.y) > abs(delta.x)
-                }
+            val paneSwipePx = 40.dp.toPx()
+            fun isSwipeDelta(delta: Offset): Boolean = if (isFolder) {
+                abs(delta.y) >= folderSwipePx && abs(delta.y) > abs(delta.x)
+            } else {
+                abs(delta.y) >= swipePx && abs(delta.y) > abs(delta.x)
             }
             fun feedback(type: Int) {
                 if (!hapticsState.value) return
@@ -701,6 +726,7 @@ private fun Modifier.workspaceTileGestures(
             awaitEachGesture {
                 val down = awaitFirstDown()
                 down.consume()
+                pressState.value(true)
                 var longPressed = false
                 var swiped = false
                 var finished = false
@@ -750,7 +776,15 @@ private fun Modifier.workspaceTileGestures(
                             else -> {
                                 val elapsed = change.uptimeMillis - down.uptimeMillis
                                 remaining = (LongPressMillis - elapsed).coerceAtLeast(0L)
-                                if (isSwipeDelta(delta)) {
+                                val horizontalPaneDrag = abs(delta.x) >= paneSwipePx &&
+                                    abs(delta.x) > abs(delta.y) * 1.5f
+                                if (horizontalPaneDrag) {
+                                    swiped = true
+                                    finished = true
+                                    feedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                    paneSwipeState.value(if (delta.x < 0f) 1 else -1)
+                                    if (!change.pressed) break
+                                } else if (isSwipeDelta(delta)) {
                                     swiped = true
                                     finished = true
                                     feedback(HapticFeedbackConstants.CONTEXT_CLICK)
@@ -773,6 +807,7 @@ private fun Modifier.workspaceTileGestures(
                         }
                     }
                 } finally {
+                    pressState.value(false)
                     if (dragActive) dragCancelState.value()
                 }
             }

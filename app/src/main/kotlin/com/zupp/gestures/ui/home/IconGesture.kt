@@ -3,7 +3,13 @@ package com.zupp.gestures.ui.home
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Modifier
@@ -65,12 +71,22 @@ internal fun Modifier.iconSwipeTarget(
         }
     }
 
+    val pressed = remember { mutableStateOf(false) }
+    val pressScale by animateFloatAsState(
+        targetValue = if (pressed.value) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 800f),
+        label = "iconPress",
+    )
+
     val gestures = if (folder) {
         listOf(GestureId.FOLDER_SWIPE)
     } else {
         listOf(GestureId.ICON_SWIPE_UP, GestureId.ICON_SWIPE_DOWN)
     }
-    return semantics(mergeDescendants = true) {
+    return graphicsLayer {
+        scaleX = pressScale
+        scaleY = pressScale
+    }.semantics(mergeDescendants = true) {
         role = Role.Button
         onClick {
             tap()
@@ -94,6 +110,8 @@ internal fun Modifier.iconSwipeTarget(
         awaitEachGesture {
             val down = awaitFirstDown()
             down.consume()
+            pressed.value = true
+            try {
             // Without a long-press handler, don't arm the 500 ms timer: a slow drag
             // should still be free to become a swipe.
             val longPressEnabled = longPress != null
@@ -151,6 +169,9 @@ internal fun Modifier.iconSwipeTarget(
                     }
                 }
                 if (event.changes.none { it.pressed }) break
+            }
+            } finally {
+                pressed.value = false
             }
         }
     }

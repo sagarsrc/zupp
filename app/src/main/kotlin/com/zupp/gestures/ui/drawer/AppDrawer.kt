@@ -8,6 +8,9 @@ import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -157,14 +160,16 @@ fun AppDrawer(
     val scope = rememberCoroutineScope()
     val dismissLatest by rememberUpdatedState(onDismiss)
     val dragX = remember { mutableStateOf(0f) }
-    val dismissPx = with(LocalDensity.current) { 88.dp.toPx() }
+    val dismissPx = with(LocalDensity.current) { 64.dp.toPx() }
+    val flingPx = with(LocalDensity.current) { 24.dp.toPx() }
+    val flingVelocity = with(LocalDensity.current) { 700.dp.toPx() }
 
     ZuppBackground(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ZuppColors.InkSoft.copy(alpha = 0.92f))
-                .graphicsLayer { translationX = dragX.value * 0.30f }
+                .graphicsLayer { translationX = dragX.value * 0.35f }
                 // Swipe right anywhere on the drawer pane to slide back to Home. The A–Z grid
                 // only consumes vertical drags, so horizontal drags reach this parent handler.
                 .pointerInput(Unit) {
@@ -188,7 +193,9 @@ fun AppDrawer(
                                 dragX.value = dx.coerceAtLeast(0f)
                                 change.consume()
                                 if (!change.pressed) {
-                                    if (dx >= dismissPx) {
+                                    val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
+                                    val velocity = dx / elapsed * 1000f
+                                    if (dx >= dismissPx || (dx > flingPx && velocity >= flingVelocity)) {
                                         dismissLatest()
                                     } else {
                                         dragX.value = 0f
@@ -423,8 +430,15 @@ private fun SearchPill(
     modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.97f else 1f,
+        animationSpec = spring(dampingRatio = 0.7f, stiffness = 700f),
+        label = "searchPillPress",
+    )
     Row(
         modifier = modifier
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(RoundedCornerShape(24.dp))
             .background(ZuppColors.Panel)
             .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(24.dp))
@@ -500,11 +514,21 @@ private fun DrawerRecentTile(
     modifier: Modifier = Modifier,
 ) {
     val label = displayLabel(app)
+    val recentInteraction = remember { MutableInteractionSource() }
+    val recentPressed by recentInteraction.collectIsPressedAsState()
+    val recentScale by animateFloatAsState(
+        targetValue = if (recentPressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 800f),
+        label = "recentCellPress",
+    )
     Column(
         modifier = modifier
             .width(64.dp)
+            .graphicsLayer { scaleX = recentScale; scaleY = recentScale }
             .clip(RoundedCornerShape(14.dp))
             .combinedClickable(
+                interactionSource = recentInteraction,
+                indication = null,
                 onClickLabel = "Open $label",
                 onLongClickLabel = "App options for $label",
                 onClick = { onOpenApp(app) },
@@ -544,11 +568,21 @@ private fun DrawerAppCell(
     modifier: Modifier = Modifier,
 ) {
     val label = displayLabel(app)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.90f else 1f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = 800f),
+        label = "drawerCellPress",
+    )
     Column(
         modifier = modifier
             .fillMaxWidth()
+            .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(DrawerTileCorner)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
                 onClickLabel = "Open $label",
                 onLongClickLabel = "App options for $label",
                 onClick = { onOpenApp(app) },

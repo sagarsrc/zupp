@@ -1,6 +1,18 @@
 package com.zupp.gestures.ui.home
 
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -97,6 +109,7 @@ fun HomeScreen(
     onIconSwipe: (GestureId, AppInfo) -> Unit,
     onFolderSwipe: () -> Unit,
     onHomeGesture: (GestureId) -> Unit,
+    onPaneSwipe: (Int) -> Unit,
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -192,53 +205,72 @@ fun HomeScreen(
                 }
             }
 
-            if (pane <= 0) {
-                // Left-most pane: app groups/sections with editable membership.
-                AppLibraryPage(
-                    apps = apps,
-                    overrides = sectionOverrides,
-                    customSections = customSections,
-                    themedIcons = state.themedIcons,
-                    onOpenApp = onOpenApp,
-                    onSetSection = onSetSection,
-                    onAddSection = onAddSection,
-                    onRemoveSection = onRemoveSection,
-                    onGoHome = { onPaneChange(1) },
-                    modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 4.dp),
-                )
-            } else {
-                val pageIndex = (pane - 1).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
-                HomeClockBlock(
-                    needsSetup = state.needsSetup,
-                    onFixSetup = onFixSetup,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                )
-                Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp)) {
-                    Workspace(
-                        pages = pages,
-                        appsByKey = appsByKey,
-                        badges = state.badges,
-                        showBadges = state.showBadges,
+            AnimatedContent(
+                targetState = pane,
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                transitionSpec = {
+                    val forward = targetState > initialState
+                    if (forward) {
+                        (slideInHorizontally(tween(220)) { it / 4 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(220)) { -it / 4 } + fadeOut(tween(140)))
+                    } else {
+                        (slideInHorizontally(tween(220)) { -it / 4 } + fadeIn(tween(180))) togetherWith
+                            (slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(140)))
+                    }
+                },
+                label = "homePane",
+            ) { currentPane ->
+                if (currentPane <= 0) {
+                    // Left-most pane: app groups/sections with editable membership.
+                    AppLibraryPage(
+                        apps = apps,
+                        overrides = sectionOverrides,
+                        customSections = customSections,
                         themedIcons = state.themedIcons,
-                        hapticsEnabled = state.hapticsEnabled,
-                        pageIndex = pageIndex,
-                        onPageIndexChange = { onPaneChange(it + 1) },
                         onOpenApp = onOpenApp,
-                        onLongPressApp = onLongPressApp,
-                        onIconSwipe = onIconSwipe,
-                        onFolderSwipe = onFolderSwipe,
-                        onWorkspaceChange = onWorkspaceChange,
-                        onOpenFolder = onOpenFolder,
-                        modifier = Modifier.fillMaxSize(),
+                        onSetSection = onSetSection,
+                        onAddSection = onAddSection,
+                        onRemoveSection = onRemoveSection,
+                        onGoHome = { onPaneChange(1) },
+                        modifier = Modifier.fillMaxSize().padding(top = 4.dp),
                     )
+                } else {
+                    val pageIndex = (currentPane - 1).coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+                    Column(modifier = Modifier.fillMaxSize()) {
+                        HomeClockBlock(
+                            needsSetup = state.needsSetup,
+                            onFixSetup = onFixSetup,
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
+                        )
+                        Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp)) {
+                            Workspace(
+                                pages = pages,
+                                appsByKey = appsByKey,
+                                badges = state.badges,
+                                showBadges = state.showBadges,
+                                themedIcons = state.themedIcons,
+                                hapticsEnabled = state.hapticsEnabled,
+                                pageIndex = pageIndex,
+                                onPageIndexChange = { onPaneChange(it + 1) },
+                                onOpenApp = onOpenApp,
+                                onLongPressApp = onLongPressApp,
+                                onIconSwipe = onIconSwipe,
+                                onFolderSwipe = onFolderSwipe,
+                                onPaneSwipe = onPaneSwipe,
+                                onWorkspaceChange = onWorkspaceChange,
+                                onOpenFolder = onOpenFolder,
+                                modifier = Modifier.fillMaxSize(),
+                            )
+                        }
+                        PaneIndicator(
+                            pane = currentPane,
+                            pageCount = pages.size,
+                            onPaneChange = onPaneChange,
+                            onAddPane = onAddPane,
+                            onRemovePane = onRemovePane,
+                        )
+                    }
                 }
-                PaneIndicator(
-                    pane = pane,
-                    pageCount = pages.size,
-                    onPaneChange = onPaneChange,
-                    onAddPane = onAddPane,
-                    onRemovePane = onRemovePane,
-                )
             }
 
             Spacer(Modifier.height(4.dp))
@@ -300,6 +332,16 @@ private fun PaneIndicator(
         ) {
             for (page in 0 until pageCount) {
                 val selected = pane == page + 1
+                val width by animateDpAsState(
+                    targetValue = if (selected) 18.dp else 6.dp,
+                    animationSpec = spring(dampingRatio = 0.7f, stiffness = 500f),
+                    label = "paneDotWidth",
+                )
+                val color by animateColorAsState(
+                    targetValue = if (selected) ZuppColors.Accent else ZuppColors.StrokeStrong,
+                    animationSpec = tween(220),
+                    label = "paneDotColor",
+                )
                 Box(
                     modifier = Modifier
                         .size(width = 28.dp, height = 40.dp)
@@ -309,9 +351,9 @@ private fun PaneIndicator(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = if (selected) 18.dp else 6.dp, height = 5.dp)
+                            .size(width = width, height = 5.dp)
                             .clip(RoundedCornerShape(50))
-                            .background(if (selected) ZuppColors.Accent else ZuppColors.StrokeStrong),
+                            .background(color),
                     )
                 }
             }
@@ -380,13 +422,22 @@ private fun HomeClockBlock(
         }
     }
     Column(modifier = modifier.padding(top = 16.dp)) {
-        Text(
-            text = now.toLocalTime().format(timeFormat),
-            style = MaterialTheme.typography.displayMedium,
-            fontWeight = FontWeight.Light,
-            color = ZuppColors.Text,
-            maxLines = 1,
-        )
+        AnimatedContent(
+            targetState = now.toLocalTime().format(timeFormat),
+            transitionSpec = {
+                (slideInVertically(tween(240)) { it / 3 } + fadeIn(tween(220))) togetherWith
+                    fadeOut(tween(120))
+            },
+            label = "clockMinute",
+        ) { timeText ->
+            Text(
+                text = timeText,
+                style = MaterialTheme.typography.displayMedium,
+                fontWeight = FontWeight.Light,
+                color = ZuppColors.Text,
+                maxLines = 1,
+            )
+        }
         Text(
             text = now.toLocalDate().format(dateFormat),
             style = MaterialTheme.typography.bodyMedium,

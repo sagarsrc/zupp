@@ -7,6 +7,13 @@ import android.net.Uri
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -562,78 +569,131 @@ fun AppRoot(settings: SettingsRepository) {
             }
 
             else -> {
-                HomeScreen(
-                    state = HomeState(
-                        dockApps = dockApps,
-                        dockVisible = dockVisible,
-                        hapticsEnabled = hapticsEnabled,
-                        needsSetup = !isDefaultLauncher,
-                        boundGestures = bindings,
-                        themedIcons = themedIcons,
-                        showBadges = showBadges,
-                        badges = badges,
-                    ),
-                    pages = workspace.pages,
-                    apps = apps,
-                    appsByKey = appsByKey,
-                    sectionOverrides = sectionOverrides,
-                    customSections = customSections,
-                    pane = pane,
-                    onPaneChange = { target -> pane = target.coerceIn(0, workspace.pages.size + 1) },
-                    onAddPane = {
-                        val newPages = workspace.pages + HomePage(
-                            "page-${java.util.UUID.randomUUID().toString().take(8)}",
-                            List(WORKSPACE_CELLS) { null },
+                // Home + Drawer panes share one animated slot: the drawer slides in from the
+                // right as its own pane, so scrolling the drawer has no home-screen overdraw.
+                AnimatedContent(
+                    targetState = pane >= drawerPane,
+                    transitionSpec = {
+                        if (targetState) {
+                            slideInHorizontally(tween(260)) { it } togetherWith fadeOut(tween(160))
+                        } else {
+                            fadeIn(tween(200)) togetherWith slideOutHorizontally(tween(260)) { it }
+                        }
+                    },
+                    label = "homeDrawerPane",
+                ) { showDrawer ->
+                    if (showDrawer) {
+                        AppDrawer(
+                            apps = apps,
+                            recents = recents,
+                            badges = badges,
+                            showBadges = showBadges,
+                            themedIcons = themedIcons,
+                            onOpenApp = { app ->
+                                overlay = Overlay.NONE
+                                pane = 1
+                                launchApp(app)
+                            },
+                            onLongPressApp = { app -> contextMenuApp = app },
+                            onDismiss = {
+                                overlay = Overlay.NONE
+                                pane = 1
+                            },
+                            onSearch = { overlay = Overlay.SEARCH },
+                            onOpenSettings = {
+                                overlay = Overlay.NONE
+                                screen = Screen.SETTINGS
+                            },
+                            onChangeHomeApp = {
+                                overlay = Overlay.NONE
+                                changeHomeApp()
+                            },
+                            onOpenSystemSettings = { PermissionChecker.openSystemSettings(context) },
+                            onOpenAppInfo = { PermissionChecker.openAppInfo(context) },
                         )
-                        workspaceRepository.setPages(newPages)
-                        pane = newPages.size // the new page's pane index (pageIndex + 1)
-                    },
-                    onRemovePane = { pageIdx ->
-                        if (workspace.pages.size > 1 && pageIdx in workspace.pages.indices) {
-                            val newPages = workspace.pages.filterIndexed { i, _ -> i != pageIdx }
+                    } else {
+    HomeScreen(
+                        state = HomeState(
+                            dockApps = dockApps,
+                            dockVisible = dockVisible,
+                            hapticsEnabled = hapticsEnabled,
+                            needsSetup = !isDefaultLauncher,
+                            boundGestures = bindings,
+                            themedIcons = themedIcons,
+                            showBadges = showBadges,
+                            badges = badges,
+                        ),
+                        pages = workspace.pages,
+                        apps = apps,
+                        appsByKey = appsByKey,
+                        sectionOverrides = sectionOverrides,
+                        customSections = customSections,
+                        pane = pane,
+                        onPaneChange = { target -> pane = target.coerceIn(0, workspace.pages.size + 1) },
+                        onAddPane = {
+                            val newPages = workspace.pages + HomePage(
+                                "page-${java.util.UUID.randomUUID().toString().take(8)}",
+                                List(WORKSPACE_CELLS) { null },
+                            )
                             workspaceRepository.setPages(newPages)
-                            pane = pane.coerceIn(0, newPages.size + 1)
-                            if (pane >= 1 && pane - 1 > pageIdx) pane -= 1
-                        }
-                    },
-                    onSetSection = { pkg, section -> sectionRepository.setSection(pkg, section) },
-                    onAddSection = { name -> sectionRepository.addCustomSection(name) },
-                    onRemoveSection = { name -> sectionRepository.removeCustomSection(name) },
-                    onWorkspaceChange = { pages ->
-                        workspaceRepository.setPages(pages)
-                        pane = pane.coerceIn(0, pages.size + 1)
-                    },
-                    onOpenFolder = { page, folder -> openFolder = OpenFolder(page.id, folder.itemId) },
-                    onLongPressApp = { app -> contextMenuApp = app },
-                    onLongPressEmpty = { showHomeMenu = true },
-                    onOpenApp = { app -> launchApp(app) },
-                    onOpenDrawer = { pane = drawerPane },
-                    onEditDock = { showDockEditor = true },
-                    onFixSetup = {
-                        refreshPermissions()
-                        PermissionChecker.requestDefaultLauncher(context)
-                    },
-                    onIconSwipe = { gesture, _ -> executeGesture(gesture) },
-                    onFolderSwipe = { executeGesture(GestureId.FOLDER_SWIPE) },
-                    onHomeGesture = { gesture ->
-                        // Pane axis (left -> right): Groups (0) · home panes (1..n) · Drawer (n+1).
-                        // Unbound horizontal swipes move between panes; bound ones run their action.
-                        val maxPane = workspace.pages.size + 1
-                        when {
-                            gesture == GestureId.SWIPE_LEFT && bindings[gesture] == null -> {
-                                if (pane < maxPane) pane += 1
+                            pane = newPages.size // the new page's pane index (pageIndex + 1)
+                        },
+                        onRemovePane = { pageIdx ->
+                            if (workspace.pages.size > 1 && pageIdx in workspace.pages.indices) {
+                                val newPages = workspace.pages.filterIndexed { i, _ -> i != pageIdx }
+                                workspaceRepository.setPages(newPages)
+                                pane = pane.coerceIn(0, newPages.size + 1)
+                                if (pane >= 1 && pane - 1 > pageIdx) pane -= 1
                             }
-                            gesture == GestureId.SWIPE_RIGHT && bindings[gesture] == null -> {
-                                if (pane > 0) pane -= 1
+                        },
+                        onSetSection = { pkg, section -> sectionRepository.setSection(pkg, section) },
+                        onAddSection = { name -> sectionRepository.addCustomSection(name) },
+                        onRemoveSection = { name -> sectionRepository.removeCustomSection(name) },
+                        onWorkspaceChange = { pages ->
+                            workspaceRepository.setPages(pages)
+                            pane = pane.coerceIn(0, pages.size + 1)
+                        },
+                        onOpenFolder = { page, folder -> openFolder = OpenFolder(page.id, folder.itemId) },
+                        onLongPressApp = { app -> contextMenuApp = app },
+                        onLongPressEmpty = { showHomeMenu = true },
+                        onOpenApp = { app -> launchApp(app) },
+                        onOpenDrawer = { pane = drawerPane },
+                        onEditDock = { showDockEditor = true },
+                        onFixSetup = {
+                            refreshPermissions()
+                            PermissionChecker.requestDefaultLauncher(context)
+                        },
+                        onIconSwipe = { gesture, _ -> executeGesture(gesture) },
+                        onFolderSwipe = { executeGesture(GestureId.FOLDER_SWIPE) },
+                        onHomeGesture = { gesture ->
+                            // Pane axis (left -> right): Groups (0) · home panes (1..n) · Drawer (n+1).
+                            // Unbound horizontal swipes move between panes; bound ones run their action.
+                            val maxPane = workspace.pages.size + 1
+                            when {
+                                gesture == GestureId.SWIPE_LEFT && bindings[gesture] == null -> {
+                                    if (pane < maxPane) pane += 1
+                                }
+                                gesture == GestureId.SWIPE_RIGHT && bindings[gesture] == null -> {
+                                    if (pane > 0) pane -= 1
+                                }
+                                else -> executeGesture(gesture)
                             }
-                            else -> executeGesture(gesture)
-                        }
-                    },
-                    onOpenSettings = {
-                        overlay = Overlay.NONE
-                        screen = Screen.SETTINGS
-                    },
-                )
+                        },
+                        onPaneSwipe = { delta ->
+                            // Horizontal drag that starts on a tile also moves between panes.
+                            val gestureBound = if (delta > 0) bindings[GestureId.SWIPE_LEFT] != null
+                            else bindings[GestureId.SWIPE_RIGHT] != null
+                            if (!gestureBound) {
+                                pane = (pane + delta).coerceIn(0, workspace.pages.size + 1)
+                            }
+                        },
+                        onOpenSettings = {
+                            overlay = Overlay.NONE
+                            screen = Screen.SETTINGS
+                        },
+                    )
+                    }
+                }
             }
         }
 
@@ -679,38 +739,6 @@ fun AppRoot(settings: SettingsRepository) {
                     openFolder = null
                 },
                 onDismiss = { openFolder = null },
-            )
-        }
-
-        // Rightmost pane: the App drawer.
-        if (screen == Screen.HOME && pane >= drawerPane) {
-            AppDrawer(
-                apps = apps,
-                recents = recents,
-                badges = badges,
-                showBadges = showBadges,
-                themedIcons = themedIcons,
-                onOpenApp = { app ->
-                    overlay = Overlay.NONE
-                    pane = 1
-                    launchApp(app)
-                },
-                onLongPressApp = { app -> contextMenuApp = app },
-                onDismiss = {
-                    overlay = Overlay.NONE
-                    pane = 1
-                },
-                onSearch = { overlay = Overlay.SEARCH },
-                onOpenSettings = {
-                    overlay = Overlay.NONE
-                    screen = Screen.SETTINGS
-                },
-                onChangeHomeApp = {
-                    overlay = Overlay.NONE
-                    changeHomeApp()
-                },
-                onOpenSystemSettings = { PermissionChecker.openSystemSettings(context) },
-                onOpenAppInfo = { PermissionChecker.openAppInfo(context) },
             )
         }
 
