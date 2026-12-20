@@ -207,7 +207,7 @@ fun AppDrawer(
                     onSearch = onSearch,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 72.dp, top = 10.dp, bottom = 10.dp),
+                        .padding(start = 20.dp, end = 72.dp, top = 14.dp, bottom = 10.dp),
                 )
 
                 if (index.items.isEmpty()) {
@@ -229,7 +229,7 @@ fun AppDrawer(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
                                 start = 12.dp,
-                                end = 30.dp,
+                                end = 34.dp,
                                 top = 2.dp,
                                 bottom = 24.dp,
                             ),

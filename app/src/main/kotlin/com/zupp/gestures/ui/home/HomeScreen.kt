@@ -9,6 +9,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animate
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -144,7 +145,8 @@ fun HomeScreen(
     val currentLongPressEmpty by rememberUpdatedState(onLongPressEmpty)
     val currentPagingEnabled by rememberUpdatedState(pagingEnabled)
     val dragBridge = remember { PaneDragBridge() }
-    val draggingState = remember { mutableStateOf(false) }
+    // True while the strip is dragged or settling: drives gear / indicator fade.
+    val motionState = remember { mutableStateOf(false) }
 
     // Accessibility: expose every bound home gesture as a custom action on the gesture surface.
     val gestureActions = remember(state.boundGestures) {
@@ -224,12 +226,19 @@ fun HomeScreen(
                     drag.settleJob?.cancel()
                     val targetPx = -pane.coerceIn(0, paneCount - 1) * widthPx
                     if (abs(offsetState.floatValue - targetPx) > 0.5f) {
+                        drag.settleToken += 1
+                        val token = drag.settleToken
+                        motionState.value = true
                         drag.settleJob = launch {
-                            animate(
-                                initialValue = offsetState.floatValue,
-                                targetValue = targetPx,
-                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
-                            ) { v, _ -> offsetState.floatValue = v }
+                            try {
+                                animate(
+                                    initialValue = offsetState.floatValue,
+                                    targetValue = targetPx,
+                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
+                                ) { v, _ -> offsetState.floatValue = v }
+                            } finally {
+                                if (drag.settleToken == token && !drag.dragging) motionState.value = false
+                            }
                         }
                     }
                 }
@@ -239,8 +248,9 @@ fun HomeScreen(
                 val onDragStart: () -> Unit = {
                     if (pagingEnabled && !drag.dragging) {
                         drag.settleJob?.cancel()
+                        drag.settleToken += 1
                         drag.dragging = true
-                        draggingState.value = true
+                        motionState.value = true
                         drag.dragStartPx = offsetState.floatValue
                         drag.dragStartPane = (-drag.dragStartPx / widthPx.coerceAtLeast(1f))
                             .roundToInt().coerceIn(0, paneCount - 1)
@@ -268,7 +278,6 @@ fun HomeScreen(
                 val onDragEnd: (Float, Float) -> Unit = { dxPx, _ ->
                     if (drag.dragging) {
                         drag.dragging = false
-                        draggingState.value = false
                         val safeW = widthPx.coerceAtLeast(1f)
                         val now = SystemClock.uptimeMillis()
                         val first = drag.samples.firstOrNull()
@@ -280,7 +289,8 @@ fun HomeScreen(
                             vx = (last.second - first.second) / (last.first - first.first) * 1000f
                         }
                         if (dxPx != 0f && ((vx > 0f) != (dxPx > 0f))) vx = 0f
-                        val pageFloat = drag.dragStartPane + dxPx / safeW
+                        // Content moving left (dx < 0) advances to the next pane.
+                        val pageFloat = drag.dragStartPane - dxPx / safeW
                         val fling = abs(vx) >= 420f
                         val target = when {
                             fling && vx < 0f -> drag.dragStartPane + 1
@@ -289,15 +299,22 @@ fun HomeScreen(
                         }.coerceIn(0, paneCount - 1)
                         val targetPx = -target * safeW
                         drag.settleJob?.cancel()
+                        drag.settleToken += 1
+                        val token = drag.settleToken
                         drag.settlingTarget = target
+                        motionState.value = true
                         if (target != pane) onPaneChange(target)
                         drag.settleJob = scope.launch {
-                            animate(
-                                initialValue = offsetState.floatValue,
-                                targetValue = targetPx,
-                                initialVelocity = vx,
-                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
-                            ) { v, _ -> offsetState.floatValue = v }
+                            try {
+                                animate(
+                                    initialValue = offsetState.floatValue,
+                                    targetValue = targetPx,
+                                    initialVelocity = vx,
+                                    animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
+                                ) { v, _ -> offsetState.floatValue = v }
+                            } finally {
+                                if (drag.settleToken == token && !drag.dragging) motionState.value = false
+                            }
                         }
                     }
                 }
@@ -392,7 +409,7 @@ fun HomeScreen(
                         onPaneChange = onPaneChange,
                         onAddPane = onAddPane,
                         onRemovePane = onRemovePane,
-                        draggingState = draggingState,
+                        draggingState = motionState,
                     )
                 }
             }
@@ -430,34 +447,50 @@ fun HomeScreen(
             }
         }
 
-        // Floating gear: no reserved top bar, sits over the top-right corner on every pane.
-            Box(
-                modifier = Modifier.fillMaxSize().safeDrawingPadding(),
-                contentAlignment = Alignment.TopEnd,
-            ) {
-                Box(
-                    modifier = Modifier
-                        .padding(top = 10.dp, end = 16.dp)
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(ZuppColors.PanelHi)
-                        .border(1.dp, ZuppColors.Stroke, CircleShape)
-                        .clickable(onClick = currentSettings)
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = "Zupp settings"
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = null,
-                        tint = ZuppColors.Text,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
+        // Floating gear: fades out while the strip moves so it never sits on sliding content.
+        FloatingGear(motionState = motionState, onClick = currentSettings)
         }
+}
+
+/** Floating gear at the top-right; fades out while the pane strip is moving. */
+@Composable
+private fun FloatingGear(
+    motionState: State<Boolean>,
+    onClick: () -> Unit,
+) {
+    val moving = motionState.value
+    val alpha by animateFloatAsState(
+        targetValue = if (moving) 0f else 1f,
+        animationSpec = tween(140),
+        label = "gearAlpha",
+    )
+    Box(
+        modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+        contentAlignment = Alignment.TopEnd,
+    ) {
+        Box(
+            modifier = Modifier
+                .padding(top = 10.dp, end = 16.dp)
+                .size(44.dp)
+                .graphicsLayer { this.alpha = alpha }
+                .clip(CircleShape)
+                .background(ZuppColors.PanelHi)
+                .border(1.dp, ZuppColors.Stroke, CircleShape)
+                .clickable(enabled = !moving, onClick = onClick)
+                .semantics {
+                    role = Role.Button
+                    contentDescription = "Zupp settings"
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = null,
+                tint = ZuppColors.Text,
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
 }
 
 /** Plain drag bookkeeping for the pane strip (never read during composition). */
@@ -466,6 +499,7 @@ private class StripDragState {
     var dragStartPx = 0f
     var dragStartPane = 0
     var settleJob: Job? = null
+    var settleToken = 0
     var settlingTarget: Int? = null
     val samples = ArrayDeque<Pair<Long, Float>>()
 }
@@ -594,7 +628,7 @@ private fun HomeClockBlock(
             value = LocalDateTime.now().truncatedTo(ChronoUnit.MINUTES)
         }
     }
-    Column(modifier = modifier.padding(top = 16.dp)) {
+    Column(modifier = modifier.padding(top = 14.dp)) {
         AnimatedContent(
             targetState = now.toLocalTime().format(timeFormat),
             transitionSpec = {
