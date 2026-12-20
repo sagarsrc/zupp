@@ -144,6 +144,8 @@ fun AppRoot(settings: SettingsRepository) {
     val sectionOverrides by sectionRepository.overrides.collectAsStateWithLifecycle()
     val customSections by sectionRepository.customSections.collectAsStateWithLifecycle()
     val sectionOrder by sectionRepository.sectionOrder.collectAsStateWithLifecycle()
+    val groupOrder by sectionRepository.groupOrder.collectAsStateWithLifecycle()
+    val hiddenSections by sectionRepository.hiddenSections.collectAsStateWithLifecycle()
     val badgeCounts by NotificationBadges.counts.collectAsStateWithLifecycle()
 
     var screen by rememberSaveable {
@@ -589,6 +591,8 @@ fun AppRoot(settings: SettingsRepository) {
                     sectionOverrides = sectionOverrides,
                     customSections = customSections,
                     sectionOrder = sectionOrder,
+                    groupOrder = groupOrder,
+                    hiddenSections = hiddenSections,
                     pane = pane,
                     onPaneChange = { target -> pane = target.coerceIn(0, workspace.pages.size + 1) },
                     onAddPane = {
@@ -613,6 +617,9 @@ fun AppRoot(settings: SettingsRepository) {
                     onAddSection = { name -> sectionRepository.addCustomSection(name) },
                     onRemoveSection = { name -> sectionRepository.removeCustomSection(name) },
                     onReorderSection = { section, packages -> sectionRepository.setSectionOrder(section, packages) },
+                    onReorderGroups = { names -> sectionRepository.setGroupOrder(names) },
+                    onHideSection = { name -> sectionRepository.hideSection(name) },
+                    onResetGroups = { sectionRepository.resetGroups() },
                     onWorkspaceChange = { pages ->
                         workspaceRepository.setPages(pages)
                         pane = pane.coerceIn(0, pages.size + 1)

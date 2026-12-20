@@ -22,9 +22,17 @@ class AppSectionRepository private constructor(context: Context) {
     private val mutableOverrides = MutableStateFlow(readOverrides())
     private val mutableCustomSections = MutableStateFlow(readCustomSections())
     private val mutableSectionOrder = MutableStateFlow(readSectionOrder())
+    private val mutableGroupOrder = MutableStateFlow(readGroupOrder())
+    private val mutableHiddenSections = MutableStateFlow(readHiddenSections())
 
     val overrides: StateFlow<Map<String, String>> = mutableOverrides.asStateFlow()
     val customSections: StateFlow<List<String>> = mutableCustomSections.asStateFlow()
+
+    /** Explicit folder order on the Groups pane (section names). */
+    val groupOrder: StateFlow<List<String>> = mutableGroupOrder.asStateFlow()
+
+    /** Built-in folders hidden by the user (not rendered on the Groups pane). */
+    val hiddenSections: StateFlow<Set<String>> = mutableHiddenSections.asStateFlow()
 
     /** Manual app order per section: section name -> ordered package names. */
     val sectionOrder: StateFlow<Map<String, List<String>>> = mutableSectionOrder.asStateFlow()
@@ -58,6 +66,71 @@ class AppSectionRepository private constructor(context: Context) {
             }.toMap()
         } catch (_: Exception) {
             emptyMap()
+        }
+    }
+
+    private fun readGroupOrder(): List<String> {
+        val raw = preferences?.getString(KEY_GROUP_ORDER, null) ?: return emptyList()
+        return raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.distinct().toList()
+    }
+
+    private fun readHiddenSections(): Set<String> {
+        val raw = preferences?.getString(KEY_HIDDEN, null) ?: return emptySet()
+        return raw.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.toSet()
+    }
+
+    @Synchronized
+    fun setGroupOrder(names: List<String>) {
+        val clean = names.filter { it.isNotBlank() }.distinct()
+        mutableGroupOrder.value = clean
+        try {
+            preferences?.edit()?.putString(KEY_GROUP_ORDER, clean.joinToString("\n"))?.apply()
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not save group order", error)
+        }
+    }
+
+    @Synchronized
+    fun hideSection(name: String) {
+        if (name.isBlank() || name == "Other") return
+        val next = mutableHiddenSections.value + name
+        mutableHiddenSections.value = next
+        try {
+            preferences?.edit()?.putString(KEY_HIDDEN, next.joinToString("\n"))?.apply()
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not save hidden sections", error)
+        }
+    }
+
+    @Synchronized
+    fun unhideSection(name: String) {
+        val next = mutableHiddenSections.value - name
+        mutableHiddenSections.value = next
+        try {
+            preferences?.edit()?.putString(KEY_HIDDEN, next.joinToString("\n"))?.apply()
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not save hidden sections", error)
+        }
+    }
+
+    /** Resets folders to automatic: clears overrides, custom folders, orders and hidden state. */
+    @Synchronized
+    fun resetGroups() {
+        mutableOverrides.value = emptyMap()
+        mutableCustomSections.value = emptyList()
+        mutableSectionOrder.value = emptyMap()
+        mutableGroupOrder.value = emptyList()
+        mutableHiddenSections.value = emptySet()
+        try {
+            preferences?.edit()
+                ?.putString(KEY_OVERRIDES, "")
+                ?.putString(KEY_CUSTOM, "")
+                ?.putString(KEY_ORDER, "")
+                ?.putString(KEY_GROUP_ORDER, "")
+                ?.putString(KEY_HIDDEN, "")
+                ?.apply()
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not reset sections", error)
         }
     }
 
@@ -113,6 +186,8 @@ class AppSectionRepository private constructor(context: Context) {
         mutableCustomSections.value = nextSections
         mutableOverrides.value = nextOverrides
         mutableSectionOrder.value = mutableSectionOrder.value - name
+        mutableGroupOrder.value = mutableGroupOrder.value - name
+        mutableHiddenSections.value = mutableHiddenSections.value - name
         try {
             preferences?.edit()
                 ?.putString(KEY_CUSTOM, nextSections.joinToString("\n"))
@@ -139,6 +214,8 @@ class AppSectionRepository private constructor(context: Context) {
         private const val KEY_OVERRIDES = "app_section_overrides_v1"
         private const val KEY_CUSTOM = "app_custom_sections_v1"
         private const val KEY_ORDER = "app_section_order_v1"
+        private const val KEY_GROUP_ORDER = "app_group_order_v1"
+        private const val KEY_HIDDEN = "app_group_hidden_v1"
 
         @Volatile
         private var instance: AppSectionRepository? = null
