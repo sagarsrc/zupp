@@ -1,0 +1,825 @@
+package com.zupp.gestures.ui.app
+
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
+import android.provider.Settings
+import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Snackbar
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zupp.gestures.MainActivity
+import com.zupp.gestures.actions.ActionCallbacks
+import com.zupp.gestures.actions.ActionExecutor
+import com.zupp.gestures.actions.AppActions
+import com.zupp.gestures.actions.PermissionChecker
+import com.zupp.gestures.core.model.ActionRequirement
+import com.zupp.gestures.core.model.ActionSpec
+import com.zupp.gestures.core.model.GestureId
+import com.zupp.gestures.data.AppInfo
+import com.zupp.gestures.data.AppRepository
+import com.zupp.gestures.data.AppSectionRepository
+import com.zupp.gestures.data.HomeItem
+import com.zupp.gestures.data.HomePage
+import com.zupp.gestures.data.NotificationBadges
+import com.zupp.gestures.data.RecentAppsRepository
+import com.zupp.gestures.data.SettingsRepository
+import com.zupp.gestures.data.StockLayouts
+import com.zupp.gestures.data.ShortcutInfo
+import com.zupp.gestures.data.WORKSPACE_CELLS
+import com.zupp.gestures.data.WorkspaceRepository
+import com.zupp.gestures.ui.common.displayTitle
+import com.zupp.gestures.ui.drawer.AppDrawer
+import com.zupp.gestures.ui.home.AppContextMenu
+import com.zupp.gestures.ui.home.FolderSheet
+import com.zupp.gestures.ui.home.HomeMenuSheet
+import com.zupp.gestures.ui.home.HomeScreen
+import com.zupp.gestures.ui.home.HomeState
+import com.zupp.gestures.ui.onboarding.OnboardingScreen
+import com.zupp.gestures.ui.search.ZuppSearch
+import com.zupp.gestures.ui.settings.GestureDetailScreen
+import com.zupp.gestures.ui.settings.SettingsScreen
+import com.zupp.gestures.ui.settings.pickers.DockEditorSheet
+import com.zupp.gestures.ui.testpad.GesturePracticeScreen
+import com.zupp.gestures.ui.theme.ZuppColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+private enum class Screen { HOME, SETTINGS, ONBOARDING, PRACTICE }
+
+private enum class Overlay { NONE, SEARCH }
+
+private data class OpenFolder(val pageId: String, val folderId: String)
+
+private tailrec fun Context.findActivity(): MainActivity? = when (this) {
+    is MainActivity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
+
+/** Compact home-screen hint derived from the gestures that are actually bound. */
+private fun homeHint(bindings: Map<GestureId, ActionSpec>): String {
+    val order = listOf(
+        GestureId.SWIPE_UP,
+        GestureId.PINCH_IN,
+        GestureId.SWIPE_DOWN,
+        GestureId.SWIPE_LEFT,
+        GestureId.SWIPE_RIGHT,
+        GestureId.DOUBLE_TAP,
+        GestureId.TWO_FINGER_SWIPE_UP,
+    )
+    return order.mapNotNull { gesture ->
+        bindings[gesture]?.let { "${gesture.title} → ${it.displayTitle()}" }
+    }.take(2).joinToString("  ·  ")
+}
+
+/**
+ * Root of the Zupp launcher: owns navigation, overlays, permission status, the app list,
+ * the home workspace, gesture feedback, and routes every gesture to its bound action.
+ */
+@Composable
+fun AppRoot(settings: SettingsRepository) {
+    val context = LocalContext.current
+    val activity = context.findActivity()
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    val bindings by settings.bindings.collectAsStateWithLifecycle()
+    val dockPackages by settings.dockPackages.collectAsStateWithLifecycle()
+    val dockVisible by settings.dockVisible.collectAsStateWithLifecycle()
+    val hapticsEnabled by settings.hapticsEnabled.collectAsStateWithLifecycle()
+    val themedIcons by settings.themedIcons.collectAsStateWithLifecycle()
+    val wallpaperColors by settings.wallpaperColors.collectAsStateWithLifecycle()
+    val notificationDots by settings.notificationDots.collectAsStateWithLifecycle()
+
+    val workspaceRepository = remember(context) { WorkspaceRepository.get(context.applicationContext) }
+    val workspace by workspaceRepository.state.collectAsStateWithLifecycle()
+    val recentRepository = remember(context) { RecentAppsRepository.get(context.applicationContext) }
+    val recentKeys by recentRepository.recentKeys.collectAsStateWithLifecycle()
+    val sectionRepository = remember(context) { AppSectionRepository.get(context.applicationContext) }
+    val sectionOverrides by sectionRepository.overrides.collectAsStateWithLifecycle()
+    val customSections by sectionRepository.customSections.collectAsStateWithLifecycle()
+    val badgeCounts by NotificationBadges.counts.collectAsStateWithLifecycle()
+
+    var screen by rememberSaveable {
+        mutableStateOf(if (settings.onboardingComplete.value) Screen.HOME else Screen.ONBOARDING)
+    }
+    var onboardingFromSettings by rememberSaveable { mutableStateOf(false) }
+    var onboardingPage by rememberSaveable { mutableStateOf(0) }
+    var practiceFrom by rememberSaveable { mutableStateOf(Screen.HOME) }
+    var detailGestureName by rememberSaveable { mutableStateOf<String?>(null) }
+    var overlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
+    var showDockEditor by rememberSaveable { mutableStateOf(false) }
+    // Pane index, left to right: 0 = Groups, 1..pages.size = home panes (1 = Home),
+    // pages.size + 1 = App drawer.
+    var pane by rememberSaveable { mutableStateOf(1) }
+    var showHomeMenu by remember { mutableStateOf(false) }
+    var contextMenuApp by remember { mutableStateOf<AppInfo?>(null) }
+    var openFolder by remember { mutableStateOf<OpenFolder?>(null) }
+    val settingsListState: LazyListState = rememberLazyListState()
+
+    var isDefaultLauncher by remember { mutableStateOf(PermissionChecker.isDefaultLauncher(context)) }
+    var isAccessibilityEnabled by remember { mutableStateOf(PermissionChecker.isAccessibilityEnabled(context)) }
+    var isNotificationAccessGranted by remember {
+        mutableStateOf(PermissionChecker.isNotificationAccessGranted(context))
+    }
+
+    // Immutable snapshot so every remember(apps) downstream sees list identity changes.
+    var apps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
+    var appsLoaded by remember { mutableStateOf(false) }
+    var appsReloadKey by remember { mutableStateOf(0) }
+
+    val appRepository = remember(context) { AppRepository(context.applicationContext) }
+    val appActions = remember(context) { AppActions(context.applicationContext) }
+
+    fun refreshPermissions() {
+        isDefaultLauncher = PermissionChecker.isDefaultLauncher(context)
+        isAccessibilityEnabled = PermissionChecker.isAccessibilityEnabled(context)
+        isNotificationAccessGranted = PermissionChecker.isNotificationAccessGranted(context)
+    }
+
+    fun resetToHome() {
+        screen = Screen.HOME
+        overlay = Overlay.NONE
+        detailGestureName = null
+        showDockEditor = false
+        openFolder = null
+        practiceFrom = Screen.HOME
+        pane = 1
+    }
+
+    fun openGestureBinding(gesture: GestureId) {
+        overlay = Overlay.NONE
+        showDockEditor = false
+        openFolder = null
+        screen = Screen.SETTINGS
+        detailGestureName = gesture.name
+    }
+
+    val drawerPane = workspace.pages.size + 1
+    val drawerPaneState = rememberUpdatedState(drawerPane)
+
+    fun changeHomeApp() {
+        refreshPermissions()
+        if (PermissionChecker.isDefaultLauncher(context)) {
+            PermissionChecker.openHomeSettings(context)
+        } else {
+            PermissionChecker.requestDefaultLauncher(context)
+        }
+    }
+
+    // UI-level action hooks used by ActionExecutor.
+    val callbacks = remember {
+        object : ActionCallbacks {
+            override fun openAppDrawer() {
+                detailGestureName = null
+                showDockEditor = false
+                openFolder = null
+                screen = Screen.HOME
+                overlay = Overlay.NONE
+                pane = drawerPaneState.value
+            }
+
+            override fun openZuppSettings() {
+                overlay = Overlay.NONE
+                showDockEditor = false
+                openFolder = null
+                detailGestureName = null
+                screen = Screen.SETTINGS
+            }
+
+            override fun openZuppSearch() {
+                detailGestureName = null
+                showDockEditor = false
+                openFolder = null
+                screen = Screen.HOME
+                overlay = Overlay.SEARCH
+            }
+
+            override fun toggleDock() {
+                settings.setDockVisible(!settings.dockVisible.value)
+            }
+        }
+    }
+    val executor = remember(context) { ActionExecutor(context.applicationContext, callbacks) }
+
+    fun notify(
+        message: String,
+        actionLabel: String? = null,
+        onAction: (() -> Unit)? = null,
+    ) {
+        scope.launch {
+            snackbarHostState.currentSnackbarData?.dismiss()
+            val result = snackbarHostState.showSnackbar(
+                message = message,
+                actionLabel = actionLabel,
+                withDismissAction = false,
+                duration = if (actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
+            if (result == SnackbarResult.ActionPerformed) onAction?.invoke()
+        }
+    }
+
+    fun hapticTick() {
+        if (hapticsEnabled) {
+            view.performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)
+        }
+    }
+
+    fun launchApp(app: AppInfo) {
+        recentRepository.record(app)
+        appActions.launchApp(app.packageName, app.activityName)
+    }
+
+    fun openAppDetails(app: AppInfo) {
+        try {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", app.packageName, null),
+            ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            notify("Couldn't open app info")
+        }
+    }
+
+    fun uninstallApp(app: AppInfo) {
+        try {
+            val intent = Intent(Intent.ACTION_DELETE, Uri.fromParts("package", app.packageName, null))
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            notify("Couldn't open the uninstall screen")
+        }
+    }
+
+    fun launchShortcut(shortcut: ShortcutInfo) {
+        hapticTick()
+        if (!appActions.launchShortcut(shortcut.packageName, shortcut.shortcutId)) {
+            notify("Couldn't open ${shortcut.label}")
+        }
+    }
+
+    fun webSearch(query: String) {
+        try {
+            val intent = Intent(Intent.ACTION_WEB_SEARCH)
+                .putExtra(android.app.SearchManager.QUERY, query)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            try {
+                val uri = Uri.parse("https://www.google.com/search?q=" + Uri.encode(query))
+                context.startActivity(Intent(Intent.ACTION_VIEW, uri).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (_: Exception) {
+                notify("No app available for web search")
+            }
+        }
+    }
+
+    fun addToHome(app: AppInfo) {
+        val added = workspaceRepository.addAppToFirstFree(app.ref)
+        if (added) {
+            notify("${app.label} added to Home screen")
+        } else {
+            notify("${app.label} is already on your Home screen")
+        }
+    }
+
+    /** Runs the action bound to [gesture] and always tells the user what happened. */
+    fun executeGesture(gesture: GestureId): Boolean {
+        val action = bindings[gesture]
+        if (action == null) {
+            notify("${gesture.title} isn't set", actionLabel = "Assign") { openGestureBinding(gesture) }
+            return false
+        }
+        val ok = executor.execute(action)
+        // Success needs no snackbar: launching an app, opening an overlay or a system action is
+        // its own visible confirmation (and a snackbar would cover the drawer/dock).
+        when {
+            ok -> Unit
+            action.type.requirement == ActionRequirement.ACCESSIBILITY &&
+                !PermissionChecker.isAccessibilityEnabled(context) ->
+                notify("${action.type.title} needs Accessibility", actionLabel = "Enable") {
+                    PermissionChecker.openAccessibilitySettings(context)
+                }
+            else -> notify("Couldn't run ${action.displayTitle()}")
+        }
+        return ok
+    }
+
+    // Refresh platform permission status whenever we come back to the foreground.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                refreshPermissions()
+                if (!appsLoaded || apps.isEmpty()) appsReloadKey++
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Also re-check whenever we open the setup-sensitive screens.
+    LaunchedEffect(screen) {
+        if (screen == Screen.SETTINGS || screen == Screen.ONBOARDING) refreshPermissions()
+    }
+
+    // Load launchable apps; retried on resume if the first attempt failed or returned nothing.
+    LaunchedEffect(appsReloadKey) {
+        val loaded = withContext(Dispatchers.Default) {
+            runCatching { appRepository.loadApps() }.getOrDefault(emptyList())
+        }
+        if (loaded.isNotEmpty() || !appsLoaded) {
+            apps = loaded
+            appsLoaded = true
+        }
+    }
+
+    // First-run / upgrade layout: mirror the stock home (Spotify, Agents folder, WhatsApp, …)
+    // and the stock quick-launch dock (Phone, Messages, Chrome, Camera). Each runs once.
+    LaunchedEffect(appsLoaded) {
+        if (!appsLoaded) return@LaunchedEffect
+        if (!workspaceRepository.isHomeCleanApplied) {
+            workspaceRepository.applyCleanHome()
+        }
+        if (!settings.isStockDockSeeded) {
+            val dock = StockLayouts.stockDock(apps).map { it.packageName }
+            settings.setDockPackages(dock)
+            settings.markStockDockSeeded()
+        }
+    }
+
+    // Physical Home button.
+    val onHomePress by rememberUpdatedState(newValue = {
+        when {
+            screen == Screen.ONBOARDING -> Unit // never skip first-run setup from a Home press
+            screen == Screen.PRACTICE && practiceFrom == Screen.ONBOARDING -> screen = Screen.ONBOARDING
+            openFolder != null || showHomeMenu || contextMenuApp != null -> {
+                openFolder = null
+                showHomeMenu = false
+                contextMenuApp = null
+            }
+            screen == Screen.HOME && overlay == Overlay.NONE && detailGestureName == null && !showDockEditor -> {
+                if (pane != 1) {
+                    pane = 1
+                } else if (bindings[GestureId.HOME_PRESS] != null) {
+                    hapticTick()
+                    executeGesture(GestureId.HOME_PRESS)
+                }
+            }
+            else -> resetToHome()
+        }
+    })
+    DisposableEffect(activity) {
+        activity?.onHomePress = { onHomePress() }
+        onDispose { activity?.onHomePress = null }
+    }
+
+    val dockApps = remember(dockPackages, apps, appsLoaded) {
+        if (!appsLoaded) emptyList()
+        else dockPackages.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }
+    }
+    val appsByKey = remember(apps) { apps.associateBy { it.key } }
+    val recents = remember(recentKeys, appsByKey) { recentKeys.mapNotNull { appsByKey[it] } }
+    val showBadges = notificationDots && isNotificationAccessGranted
+    val badges = if (showBadges) badgeCounts else emptyMap()
+
+    val detailGesture = GestureId.fromNameOrNull(detailGestureName)
+
+    BackHandler(
+        enabled = overlay != Overlay.NONE || showDockEditor || detailGesture != null ||
+            openFolder != null || showHomeMenu || contextMenuApp != null ||
+            screen != Screen.HOME || pane != 1,
+    ) {
+        when {
+            contextMenuApp != null -> contextMenuApp = null
+            showHomeMenu -> showHomeMenu = false
+            openFolder != null -> openFolder = null
+            overlay != Overlay.NONE -> overlay = Overlay.NONE
+            showDockEditor -> showDockEditor = false
+            detailGesture != null -> detailGestureName = null
+            screen == Screen.PRACTICE -> screen = practiceFrom
+            screen == Screen.ONBOARDING -> {
+                if (onboardingFromSettings) {
+                    onboardingFromSettings = false
+                    screen = Screen.SETTINGS
+                }
+                // First-run onboarding: swallow Back so the setup flow is not bypassed.
+            }
+            screen != Screen.HOME -> screen = Screen.HOME
+            pane != 1 -> pane = 1
+        }
+    }
+
+    // Keep the pane index valid when panes are added or removed.
+    LaunchedEffect(workspace.pages.size) {
+        pane = pane.coerceIn(0, workspace.pages.size + 1)
+    }
+
+    Box(Modifier.fillMaxSize().background(ZuppColors.Ink)) {
+        when {
+            screen == Screen.ONBOARDING -> {
+                OnboardingScreen(
+                    isDefaultLauncher = isDefaultLauncher,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
+                    onRequestDefaultLauncher = { PermissionChecker.requestDefaultLauncher(context) },
+                    onRequestAccessibility = { PermissionChecker.openAccessibilitySettings(context) },
+                    onOpenHomeSettings = { PermissionChecker.openHomeSettings(context) },
+                    onOpenPractice = {
+                        practiceFrom = Screen.ONBOARDING
+                        screen = Screen.PRACTICE
+                    },
+                    onDone = {
+                        settings.setOnboardingComplete(true)
+                        screen = if (onboardingFromSettings) Screen.SETTINGS else Screen.HOME
+                        onboardingFromSettings = false
+                    },
+                    initialPage = onboardingPage,
+                    onPageChanged = { onboardingPage = it },
+                )
+            }
+
+            screen == Screen.PRACTICE -> {
+                GesturePracticeScreen(
+                    bindings = bindings,
+                    hapticsEnabled = hapticsEnabled,
+                    onTrigger = { gesture ->
+                        hapticTick()
+                        executeGesture(gesture)
+                    },
+                    onBack = { screen = practiceFrom },
+                )
+            }
+
+            screen == Screen.SETTINGS && detailGesture != null -> {
+                val gesture = detailGesture
+                GestureDetailScreen(
+                    gesture = gesture,
+                    current = bindings[gesture],
+                    apps = apps,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
+                    onOpenAccessibilitySettings = {
+                        PermissionChecker.openAccessibilitySettings(context)
+                    },
+                    onBind = { spec ->
+                        val previous = bindings[gesture]
+                        settings.setBinding(gesture, spec)
+                        detailGestureName = null
+                        val message = if (spec == null) {
+                            "${gesture.title}: Not set"
+                        } else {
+                            "${gesture.title} → ${spec.displayTitle()}"
+                        }
+                        notify(message, actionLabel = "Undo") {
+                            settings.setBinding(gesture, previous)
+                        }
+                    },
+                    onBack = { detailGestureName = null },
+                )
+            }
+
+            screen == Screen.SETTINGS -> {
+                SettingsScreen(
+                    bindings = bindings,
+                    dockPackages = dockPackages,
+                    dockVisible = dockVisible,
+                    hapticsEnabled = hapticsEnabled,
+                    isDefaultLauncher = isDefaultLauncher,
+                    isAccessibilityEnabled = isAccessibilityEnabled,
+                    onChangeHomeApp = { changeHomeApp() },
+                    onOpenSystemSettings = { PermissionChecker.openSystemSettings(context) },
+                    onOpenAppInfo = { PermissionChecker.openAppInfo(context) },
+                    themedIcons = themedIcons,
+                    wallpaperColors = wallpaperColors,
+                    notificationDots = notificationDots,
+                    isNotificationAccessGranted = isNotificationAccessGranted,
+                    onThemedIconsChange = { settings.setThemedIcons(it) },
+                    onWallpaperColorsChange = { settings.setWallpaperColors(it) },
+                    onNotificationDotsChange = { settings.setNotificationDots(it) },
+                    onOpenWallpaperPicker = { PermissionChecker.openWallpaperPicker(context) },
+                    onOpenNotificationAccess = {
+                        PermissionChecker.openNotificationListenerSettings(context)
+                    },
+                    listState = settingsListState,
+                    onGestureClick = { gesture -> detailGestureName = gesture.name },
+                    onDockVisibleChange = { settings.setDockVisible(it) },
+                    onEditDock = { showDockEditor = true },
+                    onHapticsChange = { settings.setHapticsEnabled(it) },
+                    onOpenOnboarding = {
+                        onboardingFromSettings = true
+                        onboardingPage = 0
+                        screen = Screen.ONBOARDING
+                    },
+                    onOpenAccessibilitySetup = {
+                        onboardingFromSettings = true
+                        onboardingPage = 2
+                        screen = Screen.ONBOARDING
+                    },
+                    onOpenPractice = {
+                        practiceFrom = Screen.SETTINGS
+                        screen = Screen.PRACTICE
+                    },
+                    onReset = { settings.resetBindings() },
+                    onBack = { screen = Screen.HOME },
+                )
+            }
+
+            else -> {
+                HomeScreen(
+                    state = HomeState(
+                        dockApps = dockApps,
+                        dockVisible = dockVisible,
+                        hapticsEnabled = hapticsEnabled,
+                        needsSetup = !isDefaultLauncher,
+                        boundGestures = bindings,
+                        themedIcons = themedIcons,
+                        showBadges = showBadges,
+                        badges = badges,
+                    ),
+                    pages = workspace.pages,
+                    apps = apps,
+                    appsByKey = appsByKey,
+                    sectionOverrides = sectionOverrides,
+                    customSections = customSections,
+                    pane = pane,
+                    onPaneChange = { target -> pane = target.coerceIn(0, workspace.pages.size + 1) },
+                    onAddPane = {
+                        val newPages = workspace.pages + HomePage(
+                            "page-${java.util.UUID.randomUUID().toString().take(8)}",
+                            List(WORKSPACE_CELLS) { null },
+                        )
+                        workspaceRepository.setPages(newPages)
+                        pane = newPages.size // the new page's pane index (pageIndex + 1)
+                    },
+                    onRemovePane = { pageIdx ->
+                        if (workspace.pages.size > 1 && pageIdx in workspace.pages.indices) {
+                            val newPages = workspace.pages.filterIndexed { i, _ -> i != pageIdx }
+                            workspaceRepository.setPages(newPages)
+                            pane = pane.coerceIn(0, newPages.size + 1)
+                            if (pane >= 1 && pane - 1 > pageIdx) pane -= 1
+                        }
+                    },
+                    onSetSection = { pkg, section -> sectionRepository.setSection(pkg, section) },
+                    onAddSection = { name -> sectionRepository.addCustomSection(name) },
+                    onRemoveSection = { name -> sectionRepository.removeCustomSection(name) },
+                    onWorkspaceChange = { pages ->
+                        workspaceRepository.setPages(pages)
+                        pane = pane.coerceIn(0, pages.size + 1)
+                    },
+                    onOpenFolder = { page, folder -> openFolder = OpenFolder(page.id, folder.itemId) },
+                    onLongPressApp = { app -> contextMenuApp = app },
+                    onLongPressEmpty = { showHomeMenu = true },
+                    onOpenApp = { app -> launchApp(app) },
+                    onOpenDrawer = { pane = drawerPane },
+                    onEditDock = { showDockEditor = true },
+                    onFixSetup = {
+                        refreshPermissions()
+                        PermissionChecker.requestDefaultLauncher(context)
+                    },
+                    onIconSwipe = { gesture, _ -> executeGesture(gesture) },
+                    onFolderSwipe = { executeGesture(GestureId.FOLDER_SWIPE) },
+                    onHomeGesture = { gesture ->
+                        // Pane axis (left -> right): Groups (0) · home panes (1..n) · Drawer (n+1).
+                        // Unbound horizontal swipes move between panes; bound ones run their action.
+                        val maxPane = workspace.pages.size + 1
+                        when {
+                            gesture == GestureId.SWIPE_LEFT && bindings[gesture] == null -> {
+                                if (pane < maxPane) pane += 1
+                            }
+                            gesture == GestureId.SWIPE_RIGHT && bindings[gesture] == null -> {
+                                if (pane > 0) pane -= 1
+                            }
+                            else -> executeGesture(gesture)
+                        }
+                    },
+                    onOpenSettings = {
+                        overlay = Overlay.NONE
+                        screen = Screen.SETTINGS
+                    },
+                )
+            }
+        }
+
+        // Open folder overlay (drawn above home, below sheets).
+        val folderRef = openFolder
+        val folderPage = folderRef?.let { ref -> workspace.pages.firstOrNull { it.id == ref.pageId } }
+        val folderItem = folderRef?.let { ref ->
+            folderPage?.cells?.firstOrNull { it is HomeItem.Folder && it.itemId == ref.folderId } as? HomeItem.Folder
+        }
+        if (folderRef != null && folderPage != null && folderItem != null) {
+            FolderSheet(
+                folder = folderItem,
+                appsByKey = appsByKey,
+                badges = badges,
+                showBadges = showBadges,
+                themedIcons = themedIcons,
+                onOpenApp = { app -> launchApp(app) },
+                onLongPressApp = { app -> contextMenuApp = app },
+                onIconSwipe = { gesture, _ -> executeGesture(gesture) },
+                onRename = { name ->
+                    val updated = workspace.pages.map { page ->
+                        if (page.id != folderRef.pageId) page
+                        else page.copy(
+                            cells = page.cells.map { cell ->
+                                if (cell is HomeItem.Folder && cell.itemId == folderRef.folderId) {
+                                    cell.copy(name = name.ifBlank { cell.name }.take(24))
+                                } else cell
+                            }
+                        )
+                    }
+                    workspaceRepository.setPages(updated)
+                },
+                onRemove = {
+                    val updated = workspace.pages.map { page ->
+                        if (page.id != folderRef.pageId) page
+                        else page.copy(
+                            cells = page.cells.map { cell ->
+                                if (cell is HomeItem.Folder && cell.itemId == folderRef.folderId) null else cell
+                            }
+                        )
+                    }
+                    workspaceRepository.setPages(updated)
+                    openFolder = null
+                },
+                onDismiss = { openFolder = null },
+            )
+        }
+
+        // Rightmost pane: the App drawer.
+        if (screen == Screen.HOME && pane >= drawerPane) {
+            AppDrawer(
+                apps = apps,
+                recents = recents,
+                badges = badges,
+                showBadges = showBadges,
+                themedIcons = themedIcons,
+                onOpenApp = { app ->
+                    overlay = Overlay.NONE
+                    pane = 1
+                    launchApp(app)
+                },
+                onLongPressApp = { app -> contextMenuApp = app },
+                onDismiss = {
+                    overlay = Overlay.NONE
+                    pane = 1
+                },
+                onSearch = { overlay = Overlay.SEARCH },
+                onOpenSettings = {
+                    overlay = Overlay.NONE
+                    screen = Screen.SETTINGS
+                },
+                onChangeHomeApp = {
+                    overlay = Overlay.NONE
+                    changeHomeApp()
+                },
+                onOpenSystemSettings = { PermissionChecker.openSystemSettings(context) },
+                onOpenAppInfo = { PermissionChecker.openAppInfo(context) },
+            )
+        }
+
+        if (overlay == Overlay.SEARCH) {
+            ZuppSearch(
+                apps = apps,
+                recents = recents,
+                badges = badges,
+                showBadges = showBadges,
+                themedIcons = themedIcons,
+                onOpenApp = { app ->
+                    overlay = Overlay.NONE
+                    pane = 1
+                    launchApp(app)
+                },
+                onDismiss = { overlay = Overlay.NONE },
+                onOpenSettings = {
+                    overlay = Overlay.NONE
+                    screen = Screen.SETTINGS
+                },
+                onChangeHomeApp = {
+                    overlay = Overlay.NONE
+                    changeHomeApp()
+                },
+                onOpenSystemSettings = { PermissionChecker.openSystemSettings(context) },
+                onOpenAppInfo = { PermissionChecker.openAppInfo(context) },
+                onWebSearch = { query ->
+                    overlay = Overlay.NONE
+                    webSearch(query)
+                },
+            )
+        }
+
+        if (showDockEditor) {
+            DockEditorSheet(
+                current = dockPackages,
+                apps = apps,
+                onSave = { packages ->
+                    settings.setDockPackages(packages)
+                    showDockEditor = false
+                },
+                onDismiss = { showDockEditor = false },
+            )
+        }
+
+        if (showHomeMenu) {
+            HomeMenuSheet(
+                onDismiss = { showHomeMenu = false },
+                onWallpaper = { PermissionChecker.openWallpaperPicker(context) },
+                onOpenSettings = { screen = Screen.SETTINGS },
+                onChangeHomeApp = { changeHomeApp() },
+                onAddPane = {
+                    val newPages = workspace.pages + HomePage(
+                        "page-${java.util.UUID.randomUUID().toString().take(8)}",
+                        List(WORKSPACE_CELLS) { null },
+                    )
+                    workspaceRepository.setPages(newPages)
+                    pane = newPages.size
+                },
+            )
+        }
+
+        // App long-press menu (from home, dock, folder, drawer or search).
+        val menuApp = contextMenuApp
+        if (menuApp != null) {
+            AppContextMenu(
+                app = menuApp,
+                onDismiss = { contextMenuApp = null },
+                onOpenApp = { app ->
+                    contextMenuApp = null
+                    overlay = Overlay.NONE
+                    launchApp(app)
+                },
+                onAppInfo = { app ->
+                    contextMenuApp = null
+                    openAppDetails(app)
+                },
+                onUninstall = { app ->
+                    contextMenuApp = null
+                    uninstallApp(app)
+                },
+                onLaunchShortcut = { shortcut ->
+                    contextMenuApp = null
+                    launchShortcut(shortcut)
+                },
+                onAddToHome = { app ->
+                    contextMenuApp = null
+                    addToHome(app)
+                },
+            )
+        }
+
+        // Gesture / bind feedback: announced to accessibility services via liveRegion.
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .safeDrawingPadding()
+                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .semantics { liveRegion = LiveRegionMode.Polite },
+        ) { data ->
+            Snackbar(
+                snackbarData = data,
+                shape = RoundedCornerShape(20.dp),
+                containerColor = ZuppColors.PanelHi,
+                contentColor = ZuppColors.Text,
+                actionColor = ZuppColors.Accent,
+                dismissActionContentColor = ZuppColors.Muted,
+            )
+        }
+    }
+}

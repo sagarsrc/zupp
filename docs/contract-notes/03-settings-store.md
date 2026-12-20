@@ -1,0 +1,1 @@
+Assignment 3 lists `core/model/ActionCodec.kt` while the package map and frozen API specify `data.ActionCodec`. The file uses the assigned path and declares `package com.zupp.gestures.data`. Import `com.zupp.gestures.data.ActionCodec` in callers and tests.

@@ -1,0 +1,780 @@
+package com.zupp.gestures.ui.home
+
+import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.zupp.gestures.core.model.GestureId
+import com.zupp.gestures.data.AppInfo
+import com.zupp.gestures.data.HomeItem
+import com.zupp.gestures.data.HomePage
+import com.zupp.gestures.data.WORKSPACE_CELLS
+import com.zupp.gestures.data.WORKSPACE_COLS
+import com.zupp.gestures.data.WORKSPACE_ROWS
+import com.zupp.gestures.ui.theme.ZuppColors
+import java.util.UUID
+import kotlin.math.abs
+import kotlin.math.roundToInt
+import kotlinx.coroutines.launch
+
+private const val LongPressMillis = 400L
+
+private data class DragState(
+    val item: HomeItem,
+    val pageId: String,
+    val sourceIndex: Int,
+    val pointer: Offset,
+)
+
+private fun randomToken(): String = UUID.randomUUID().toString().take(8)
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun Workspace(
+    pages: List<HomePage>,
+    appsByKey: Map<String, AppInfo>,
+    badges: Map<String, Int>,
+    showBadges: Boolean,
+    themedIcons: Boolean,
+    hapticsEnabled: Boolean,
+    pageIndex: Int,
+    onPageIndexChange: (Int) -> Unit,
+    onOpenApp: (AppInfo) -> Unit,
+    onLongPressApp: (AppInfo) -> Unit,
+    onIconSwipe: (GestureId, AppInfo) -> Unit,
+    onFolderSwipe: () -> Unit,
+    onWorkspaceChange: (List<HomePage>) -> Unit,
+    onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val dragState = remember { mutableStateOf<DragState?>(null) }
+    val cellBounds = remember { mutableStateMapOf<String, Rect>() }
+    val removeBounds = remember { mutableStateMapOf<String, Rect>() }
+    val areaRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val pagesState = rememberUpdatedState(pages)
+    val changeState = rememberUpdatedState(onWorkspaceChange)
+
+    fun applyDrop(state: DragState) {
+        val currentPages = pagesState.value
+        val page = currentPages.firstOrNull { it.id == state.pageId } ?: return
+        val cells = page.cells
+        val srcIndex = state.sourceIndex
+        if (srcIndex !in cells.indices) return
+        val dragged = cells[srcIndex] ?: return
+        val pointer = state.pointer
+        val overRemove = removeBounds["remove"]?.contains(pointer) == true
+        val targetIndex: Int = if (overRemove) {
+            -1
+        } else {
+            (0 until WORKSPACE_CELLS).firstOrNull { idx ->
+                idx != srcIndex && (cellBounds["${page.id}#$idx"]?.contains(pointer) == true)
+            } ?: return
+        }
+
+        val newCells = cells.toMutableList()
+        when {
+            targetIndex == -1 -> newCells[srcIndex] = null
+            else -> {
+                val target = newCells.getOrNull(targetIndex)
+                when {
+                    target == null -> {
+                        newCells[targetIndex] = dragged
+                        newCells[srcIndex] = null
+                    }
+                    dragged is HomeItem.App && target is HomeItem.App -> {
+                        val folder = HomeItem.Folder(
+                            itemId = "folder-${randomToken()}",
+                            name = "Folder",
+                            apps = listOf(target.ref, dragged.ref),
+                        )
+                        newCells[targetIndex] = folder
+                        newCells[srcIndex] = null
+                    }
+                    dragged is HomeItem.App && target is HomeItem.Folder -> {
+                        val already = target.apps.any { it.key == dragged.ref.key }
+                        newCells[targetIndex] =
+                            if (already) target else target.copy(apps = target.apps + dragged.ref)
+                        newCells[srcIndex] = null
+                    }
+                    dragged is HomeItem.Folder && target is HomeItem.App -> {
+                        newCells[targetIndex] = dragged
+                        newCells[srcIndex] = target
+                    }
+                    dragged is HomeItem.Folder && target is HomeItem.Folder -> {
+                        newCells[targetIndex] = dragged
+                        newCells[srcIndex] = target
+                    }
+                    else -> {}
+                }
+            }
+        }
+        val newPages = currentPages.map { p ->
+            if (p.id == page.id) p.copy(cells = newCells.toList()) else p
+        }
+        if (newPages != currentPages) changeState.value(newPages)
+    }
+
+    Column(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxWidth()
+                .onGloballyPositioned { areaRef[0] = it },
+        ) {
+            run {
+                val page = pages.getOrNull(pageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)))
+                    ?: pages.firstOrNull()
+                    ?: return@run
+                val cells = page.cells
+                val drag = dragState.value
+                val hovered = if (drag != null && drag.pageId == page.id) {
+                    (0 until WORKSPACE_CELLS).firstOrNull { idx ->
+                        idx != drag.sourceIndex && cellBounds["${page.id}#$idx"]?.contains(drag.pointer) == true
+                    }
+                } else {
+                    null
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    repeat(WORKSPACE_ROWS) { row ->
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            repeat(WORKSPACE_COLS) { col ->
+                                val index = row * WORKSPACE_COLS + col
+                                val item = cells.getOrNull(index)
+                                val key = "${page.id}#$index"
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight()
+                                        .onGloballyPositioned { coords ->
+                                            val r = coords.boundsInRoot()
+                                            if (cellBounds[key] != r) cellBounds[key] = r
+                                        }
+                                        .then(
+                                            if (hovered == index) {
+                                                Modifier
+                                                    .clip(RoundedCornerShape(22.dp))
+                                                    .background(ZuppColors.Accent.copy(alpha = 0.10f))
+                                                    .border(1.dp, ZuppColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    if (item != null) {
+                                        WorkspaceCell(
+                                            item = item,
+                                            page = page,
+                                            index = index,
+                                            appsByKey = appsByKey,
+                                            badges = badges,
+                                            showBadges = showBadges,
+                                            themedIcons = themedIcons,
+                                            hapticsEnabled = hapticsEnabled,
+                                            onOpenApp = onOpenApp,
+                                            onLongPressApp = onLongPressApp,
+                                            onIconSwipe = onIconSwipe,
+                                            onFolderSwipe = onFolderSwipe,
+                                            onOpenFolder = onOpenFolder,
+                                            onDragStart = { pos ->
+                                                dragState.value = DragState(item, page.id, index, pos)
+                                            },
+                                            onDragMove = { pos ->
+                                                val cur = dragState.value
+                                                if (cur != null && cur.pageId == page.id && cur.sourceIndex == index) {
+                                                    dragState.value = cur.copy(pointer = pos)
+                                                }
+                                            },
+                                            onDragEnd = {
+                                                val finished = dragState.value
+                                                dragState.value = null
+                                                if (finished != null) applyDrop(finished)
+                                            },
+                                            onDragCancel = { dragState.value = null },
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            val drag = dragState.value
+            if (drag != null) {
+                val hoveredRemove = removeBounds["remove"]?.contains(drag.pointer) == true
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 6.dp)
+                        .onGloballyPositioned { coords ->
+                            val r = coords.boundsInRoot()
+                            if (removeBounds["remove"] != r) removeBounds["remove"] = r
+                        }
+                        .clip(RoundedCornerShape(50))
+                        .background(if (hoveredRemove) ZuppColors.Danger else ZuppColors.Panel)
+                        .border(1.dp, ZuppColors.Danger, RoundedCornerShape(50))
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    val fg = if (hoveredRemove) Color(0xFF2A0606) else ZuppColors.Danger
+                    Icon(
+                        imageVector = Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        tint = fg,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "Remove",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = fg,
+                    )
+                }
+
+                val origin = areaRef[0]?.positionInRoot() ?: Offset.Zero
+                val tilePx = with(LocalDensity.current) { 52.dp.toPx() }
+                val rel = drag.pointer - origin
+                Box(
+                    modifier = Modifier
+                        .offset {
+                            IntOffset(
+                                (rel.x - tilePx / 2f).roundToInt(),
+                                (rel.y - tilePx / 2f).roundToInt(),
+                            )
+                        }
+                        .graphicsLayer {
+                            scaleX = 1.08f
+                            scaleY = 1.08f
+                            alpha = 0.94f
+                            shadowElevation = 16f
+                        },
+                ) {
+                    DragPreview(item = drag.item, appsByKey = appsByKey, themedIcons = themedIcons)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WorkspaceCell(
+    item: HomeItem,
+    page: HomePage,
+    index: Int,
+    appsByKey: Map<String, AppInfo>,
+    badges: Map<String, Int>,
+    showBadges: Boolean,
+    themedIcons: Boolean,
+    hapticsEnabled: Boolean,
+    onOpenApp: (AppInfo) -> Unit,
+    onLongPressApp: (AppInfo) -> Unit,
+    onIconSwipe: (GestureId, AppInfo) -> Unit,
+    onFolderSwipe: () -> Unit,
+    onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
+    onDragStart: (Offset) -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+) {
+    val key = "${page.id}#$index#${item.itemId}"
+    when (item) {
+        is HomeItem.App -> {
+            val app = appsByKey[item.ref.key]
+            val label = app?.label?.takeIf { it.isNotBlank() } ?: item.ref.packageName
+            val badge = app?.let { badges[it.packageName] ?: 0 } ?: 0
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .workspaceTileGestures(
+                        key = key,
+                        isFolder = false,
+                        hapticsEnabled = hapticsEnabled,
+                        onTap = { if (app != null) onOpenApp(app) },
+                        onSwipe = { gesture -> if (app != null) onIconSwipe(gesture, app) },
+                        onLongPress = { if (app != null) onLongPressApp(app) },
+                        onDragStart = onDragStart,
+                        onDragMove = onDragMove,
+                        onDragEnd = onDragEnd,
+                        onDragCancel = onDragCancel,
+                    )
+                    .padding(horizontal = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                WorkspaceIcon(
+                    app = app,
+                    label = label,
+                    themedIcons = themedIcons,
+                    badge = badge,
+                    showBadge = showBadges,
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ZuppColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+        is HomeItem.Folder -> {
+            val label = item.name.ifBlank { "Folder" }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .workspaceTileGestures(
+                        key = key,
+                        isFolder = true,
+                        hapticsEnabled = hapticsEnabled,
+                        onTap = { onOpenFolder(page, item) },
+                        onSwipe = { onFolderSwipe() },
+                        onLongPress = {},
+                        onDragStart = onDragStart,
+                        onDragMove = onDragMove,
+                        onDragEnd = onDragEnd,
+                        onDragCancel = onDragCancel,
+                    )
+                    .padding(horizontal = 2.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                FolderPreview(folder = item, appsByKey = appsByKey, themedIcons = themedIcons)
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ZuppColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DragPreview(
+    item: HomeItem,
+    appsByKey: Map<String, AppInfo>,
+    themedIcons: Boolean,
+) {
+    when (item) {
+        is HomeItem.App -> {
+            val app = appsByKey[item.ref.key]
+            val label = app?.label?.takeIf { it.isNotBlank() } ?: item.ref.packageName
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                WorkspaceIcon(
+                    app = app,
+                    label = label,
+                    themedIcons = themedIcons,
+                    size = 58.dp,
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ZuppColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(72.dp),
+                )
+            }
+        }
+        is HomeItem.Folder -> {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                FolderPreview(
+                    folder = item,
+                    appsByKey = appsByKey,
+                    themedIcons = themedIcons,
+                    size = 58.dp,
+                )
+                Text(
+                    text = item.name.ifBlank { "Folder" },
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ZuppColors.Text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.width(72.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun WorkspaceIcon(
+    app: AppInfo?,
+    label: String,
+    themedIcons: Boolean,
+    badge: Int = 0,
+    showBadge: Boolean = false,
+    modifier: Modifier = Modifier,
+    size: Dp = 52.dp,
+) {
+    Box(modifier = modifier.size(size)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .clip(RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val mono = app?.iconMonochrome
+            val icon = app?.icon
+            when {
+                app == null -> LetterFallback(label)
+                themedIcons && mono != null -> Image(
+                    bitmap = mono,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    colorFilter = ColorFilter.tint(ZuppColors.Text),
+                    modifier = Modifier.fillMaxSize(),
+                )
+                icon != null -> Image(
+                    bitmap = icon,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+                else -> LetterFallback(label)
+            }
+        }
+        if (showBadge && badge > 1) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .offset(x = 2.dp, y = (-2).dp)
+                    .size(9.dp)
+                    .clip(CircleShape)
+                    .background(ZuppColors.Accent)
+                    .border(1.5.dp, ZuppColors.Ink, CircleShape),
+            )
+        }
+    }
+}
+
+@Composable
+private fun LetterFallback(label: String) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(ZuppColors.PanelHi),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = firstLetter(label),
+            style = MaterialTheme.typography.titleLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = ZuppColors.Text,
+            maxLines = 1,
+        )
+    }
+}
+
+private fun firstLetter(label: String): String {
+    val trimmed = label.trim()
+    if (trimmed.isEmpty()) return "?"
+    return trimmed.substring(0, Character.charCount(trimmed.codePointAt(0))).uppercase()
+}
+
+@Composable
+internal fun FolderPreview(
+    folder: HomeItem.Folder,
+    appsByKey: Map<String, AppInfo>,
+    themedIcons: Boolean,
+    modifier: Modifier = Modifier,
+    size: Dp = 52.dp,
+) {
+    Box(
+        modifier = modifier
+            .size(size)
+            .clip(RoundedCornerShape(18.dp))
+            .background(ZuppColors.PanelHi)
+            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(18.dp))
+            .padding(7.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        val apps = folder.apps.mapNotNull { appsByKey[it.key] }
+        if (apps.isEmpty()) {
+            Icon(
+                imageVector = Icons.Rounded.Folder,
+                contentDescription = null,
+                tint = ZuppColors.Muted,
+                modifier = Modifier.size(size * 0.48f),
+            )
+        } else {
+            val mini = 16.dp
+            Column(
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                repeat(2) { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                        repeat(2) { col ->
+                            val idx = row * 2 + col
+                            val app = apps.getOrNull(idx)
+                            Box(
+                                modifier = Modifier
+                                    .size(mini)
+                                    .clip(RoundedCornerShape(5.dp)),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (app != null) {
+                                    MiniAppIcon(app = app, themedIcons = themedIcons)
+                                } else {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(ZuppColors.Panel),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniAppIcon(app: AppInfo, themedIcons: Boolean) {
+    val mono = app.iconMonochrome
+    val icon = app.icon
+    when {
+        themedIcons && mono != null -> Image(
+            bitmap = mono,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            colorFilter = ColorFilter.tint(ZuppColors.Text),
+            modifier = Modifier.fillMaxSize(),
+        )
+        icon != null -> Image(
+            bitmap = icon,
+            contentDescription = null,
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+        else -> Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ZuppColors.Panel),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = firstLetter(app.label),
+                fontSize = 8.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = ZuppColors.Text,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+private fun Modifier.workspaceTileGestures(
+    key: Any,
+    isFolder: Boolean,
+    hapticsEnabled: Boolean,
+    onTap: () -> Unit,
+    onSwipe: (GestureId) -> Unit,
+    onLongPress: () -> Unit,
+    onDragStart: (Offset) -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+): Modifier {
+    val view = LocalView.current
+    val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val tapState = rememberUpdatedState(onTap)
+    val swipeState = rememberUpdatedState(onSwipe)
+    val folderSwipeState = rememberUpdatedState(onSwipe)
+    val longPressState = rememberUpdatedState(onLongPress)
+    val dragStartState = rememberUpdatedState(onDragStart)
+    val dragMoveState = rememberUpdatedState(onDragMove)
+    val dragEndState = rememberUpdatedState(onDragEnd)
+    val dragCancelState = rememberUpdatedState(onDragCancel)
+    val hapticsState = rememberUpdatedState(hapticsEnabled)
+
+    return this
+        .onGloballyPositioned { coordsRef[0] = it }
+        .pointerInput(key, isFolder, view) {
+            val slop = viewConfiguration.touchSlop
+            val swipePx = 24.dp.toPx()
+            val folderSwipePx = 16.dp.toPx()
+            fun isSwipeDelta(delta: Offset): Boolean {
+                val distance = delta.getDistance()
+                return if (isFolder) {
+                    distance >= folderSwipePx
+                } else {
+                    abs(delta.y) >= swipePx && abs(delta.y) > abs(delta.x)
+                }
+            }
+            fun feedback(type: Int) {
+                if (!hapticsState.value) return
+                try {
+                    view.performHapticFeedback(type)
+                } catch (_: RuntimeException) {
+                    // Feedback is optional.
+                }
+            }
+            awaitEachGesture {
+                val down = awaitFirstDown()
+                down.consume()
+                var longPressed = false
+                var swiped = false
+                var finished = false
+                var dragActive = false
+                var remaining = LongPressMillis
+                try {
+                    while (true) {
+                        val event = if (!finished) {
+                            withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                        } else {
+                            awaitPointerEvent()
+                        }
+                        if (event == null) {
+                            longPressed = true
+                            finished = true
+                            feedback(HapticFeedbackConstants.LONG_PRESS)
+                            continue
+                        }
+                        event.changes.forEach { it.consume() }
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                            ?: event.changes.firstOrNull()
+                        if (change == null) break
+                        val delta = change.position - down.position
+                        val distance = delta.getDistance()
+                        when {
+                            longPressed -> {
+                                val rootPos = coordsRef[0]?.localToRoot(change.position)
+                                    ?: change.position
+                                if (!dragActive && distance >= slop) {
+                                    dragActive = true
+                                    dragStartState.value(rootPos)
+                                }
+                                if (dragActive && change.pressed) dragMoveState.value(rootPos)
+                                if (!change.pressed) {
+                                    if (dragActive) {
+                                        dragActive = false
+                                        dragEndState.value()
+                                    } else {
+                                        longPressState.value()
+                                    }
+                                    break
+                                }
+                            }
+                            swiped -> {
+                                if (!change.pressed) break
+                            }
+                            else -> {
+                                val elapsed = change.uptimeMillis - down.uptimeMillis
+                                remaining = (LongPressMillis - elapsed).coerceAtLeast(0L)
+                                if (isSwipeDelta(delta)) {
+                                    swiped = true
+                                    finished = true
+                                    feedback(HapticFeedbackConstants.CONTEXT_CLICK)
+                                    if (isFolder) {
+                                        folderSwipeState.value(GestureId.FOLDER_SWIPE)
+                                    } else {
+                                        swipeState.value(
+                                            if (delta.y < 0) GestureId.ICON_SWIPE_UP
+                                            else GestureId.ICON_SWIPE_DOWN
+                                        )
+                                    }
+                                    if (!change.pressed) break
+                                } else if (!change.pressed) {
+                                    if (distance < slop && elapsed < LongPressMillis) {
+                                        tapState.value()
+                                    }
+                                    break
+                                }
+                            }
+                        }
+                    }
+                } finally {
+                    if (dragActive) dragCancelState.value()
+                }
+            }
+        }
+}

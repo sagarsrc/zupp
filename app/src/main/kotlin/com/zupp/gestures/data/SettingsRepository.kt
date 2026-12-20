@@ -1,0 +1,196 @@
+package com.zupp.gestures.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.util.Log
+import com.zupp.gestures.core.model.ActionSpec
+import com.zupp.gestures.core.model.ActionType
+import com.zupp.gestures.core.model.GestureId
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+
+class SettingsRepository private constructor(context: Context) {
+    private val preferences: SharedPreferences?
+    private val mutableBindings: MutableStateFlow<Map<GestureId, ActionSpec>>
+    private val mutableDockPackages: MutableStateFlow<List<String>>
+    private val mutableDockVisible: MutableStateFlow<Boolean>
+    private val mutableHapticsEnabled: MutableStateFlow<Boolean>
+    private val mutableOnboardingComplete: MutableStateFlow<Boolean>
+    private val mutableThemedIcons: MutableStateFlow<Boolean>
+    private val mutableWallpaperColors: MutableStateFlow<Boolean>
+    private val mutableNotificationDots: MutableStateFlow<Boolean>
+    private val stockDockSeeded: Boolean
+
+    init {
+        // Read once and check each value's type so one corrupt entry cannot hide the others.
+        val snapshot = try {
+            val prefs = context.getSharedPreferences("zupp_prefs", Context.MODE_PRIVATE)
+            prefs to prefs.all
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Settings unavailable, using in-memory defaults", error)
+            null
+        }
+        preferences = snapshot?.first
+        val saved = snapshot?.second.orEmpty()
+        val initialBindings = if (saved[INITIALIZED] == true) {
+            buildMap {
+                for (gesture in GestureId.entries) {
+                    val action = ActionCodec.decode(saved[key(gesture)] as? String)
+                    if (action != null) put(gesture, action)
+                }
+            }
+        } else {
+            writeDefaults()
+            defaultBindings
+        }
+        mutableBindings = MutableStateFlow(initialBindings)
+        mutableDockPackages = MutableStateFlow(normalizeDock((saved[DOCK_PACKAGES] as? String).orEmpty().lines()))
+        mutableDockVisible = MutableStateFlow(saved[DOCK_VISIBLE] as? Boolean ?: true)
+        mutableHapticsEnabled = MutableStateFlow(saved[HAPTICS] as? Boolean ?: true)
+        mutableOnboardingComplete = MutableStateFlow(saved[ONBOARDING] as? Boolean ?: false)
+        mutableThemedIcons = MutableStateFlow(saved[THEMED_ICONS] as? Boolean ?: false)
+        mutableWallpaperColors = MutableStateFlow(saved[WALLPAPER_COLORS] as? Boolean ?: false)
+        mutableNotificationDots = MutableStateFlow(saved[NOTIFICATION_DOTS] as? Boolean ?: true)
+        stockDockSeeded = saved[DOCK_STOCK_SEEDED] as? Boolean ?: false
+    }
+
+    val bindings: StateFlow<Map<GestureId, ActionSpec>> = mutableBindings.asStateFlow()
+    val dockPackages: StateFlow<List<String>> = mutableDockPackages.asStateFlow()
+    val dockVisible: StateFlow<Boolean> = mutableDockVisible.asStateFlow()
+    val hapticsEnabled: StateFlow<Boolean> = mutableHapticsEnabled.asStateFlow()
+    val onboardingComplete: StateFlow<Boolean> = mutableOnboardingComplete.asStateFlow()
+    val themedIcons: StateFlow<Boolean> = mutableThemedIcons.asStateFlow()
+    val wallpaperColors: StateFlow<Boolean> = mutableWallpaperColors.asStateFlow()
+    val notificationDots: StateFlow<Boolean> = mutableNotificationDots.asStateFlow()
+    val isStockDockSeeded: Boolean get() = stockDockSeeded
+
+    @Synchronized
+    fun setBinding(gesture: GestureId, action: ActionSpec?) {
+        val encoded = action?.let(ActionCodec::encode)
+        val next = if (encoded == null) {
+            mutableBindings.value - gesture
+        } else {
+            val validated = ActionCodec.decode(encoded) ?: return
+            mutableBindings.value + (gesture to validated)
+        }
+        persist {
+            putBoolean(INITIALIZED, true)
+            if (encoded == null) remove(key(gesture)) else putString(key(gesture), encoded)
+        }
+        mutableBindings.value = next
+    }
+
+    @Synchronized
+    fun resetBindings() {
+        writeDefaults()
+        mutableBindings.value = defaultBindings
+    }
+
+    private fun writeDefaults() {
+        persist {
+            putBoolean(INITIALIZED, true)
+            for (gesture in GestureId.entries) {
+                val action = defaultBindings[gesture]
+                if (action == null) remove(key(gesture)) else putString(key(gesture), ActionCodec.encode(action))
+            }
+        }
+    }
+
+    @Synchronized
+    fun setDockPackages(packages: List<String>) {
+        val pinned = normalizeDock(packages)
+        persist { putString(DOCK_PACKAGES, pinned.joinToString("\n")) }
+        mutableDockPackages.value = pinned
+    }
+
+    private fun normalizeDock(packages: List<String>): List<String> = packages.asSequence()
+        .filter { it.isNotBlank() && '\n' !in it && '\r' !in it }
+        .distinct()
+        .take(4)
+        .toList()
+
+    @Synchronized
+    fun setDockVisible(visible: Boolean) {
+        persist { putBoolean(DOCK_VISIBLE, visible) }
+        mutableDockVisible.value = visible
+    }
+
+    @Synchronized
+    fun setHapticsEnabled(enabled: Boolean) {
+        persist { putBoolean(HAPTICS, enabled) }
+        mutableHapticsEnabled.value = enabled
+    }
+
+    @Synchronized
+    fun setOnboardingComplete(complete: Boolean) {
+        persist { putBoolean(ONBOARDING, complete) }
+        mutableOnboardingComplete.value = complete
+    }
+
+    fun markStockDockSeeded() {
+        persist { putBoolean(DOCK_STOCK_SEEDED, true) }
+    }
+
+    @Synchronized
+    fun setThemedIcons(enabled: Boolean) {
+        persist { putBoolean(THEMED_ICONS, enabled) }
+        mutableThemedIcons.value = enabled
+    }
+
+    @Synchronized
+    fun setWallpaperColors(enabled: Boolean) {
+        persist { putBoolean(WALLPAPER_COLORS, enabled) }
+        mutableWallpaperColors.value = enabled
+    }
+
+    @Synchronized
+    fun setNotificationDots(enabled: Boolean) {
+        persist { putBoolean(NOTIFICATION_DOTS, enabled) }
+        mutableNotificationDots.value = enabled
+    }
+
+    private fun key(gesture: GestureId) = "binding_${gesture.name}"
+
+    private fun persist(change: SharedPreferences.Editor.() -> Unit) {
+        val prefs = preferences ?: return
+        try {
+            if (!prefs.edit().apply(change).commit()) {
+                Log.w(TAG, "Could not save settings to disk")
+            }
+        } catch (error: RuntimeException) {
+            Log.w(TAG, "Could not save settings", error)
+        }
+    }
+
+    companion object {
+        private const val TAG = "SettingsRepository"
+        private const val INITIALIZED = "bindings_initialized"
+        private const val DOCK_PACKAGES = "dock_packages"
+        private const val DOCK_VISIBLE = "dock_visible"
+        private const val HAPTICS = "haptics_enabled"
+        private const val ONBOARDING = "onboarding_complete"
+        private const val THEMED_ICONS = "themed_icons"
+        private const val WALLPAPER_COLORS = "wallpaper_colors"
+        private const val NOTIFICATION_DOTS = "notification_dots"
+        private const val DOCK_STOCK_SEEDED = "dock_stock_seeded_v1"
+
+        @Volatile
+        private var instance: SettingsRepository? = null
+
+        fun get(context: Context): SettingsRepository = instance ?: synchronized(this) {
+            instance ?: SettingsRepository(context.applicationContext).also { instance = it }
+        }
+
+        val defaultBindings: Map<GestureId, ActionSpec> = buildMap {
+            put(GestureId.SWIPE_UP, ActionSpec.builtin(ActionType.OPEN_APP_DRAWER))
+            put(GestureId.SWIPE_DOWN, ActionSpec.builtin(ActionType.EXPAND_NOTIFICATIONS))
+            put(GestureId.DOUBLE_TAP, ActionSpec.builtin(ActionType.LOCK_SCREEN))
+            put(GestureId.DOUBLE_TAP_SWIPE_UP, ActionSpec.builtin(ActionType.OPEN_RECENTS))
+            put(GestureId.DOUBLE_TAP_SWIPE_DOWN, ActionSpec.builtin(ActionType.OPEN_ASSISTANT))
+            put(GestureId.TWO_FINGER_SWIPE_UP, ActionSpec.builtin(ActionType.OPEN_ZUPP_SEARCH))
+            put(GestureId.TWO_FINGER_SWIPE_DOWN, ActionSpec.builtin(ActionType.EXPAND_QUICK_SETTINGS))
+            put(GestureId.PINCH_IN, ActionSpec.builtin(ActionType.OPEN_ZUPP_SETTINGS))
+        }
+    }
+}

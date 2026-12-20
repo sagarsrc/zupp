@@ -1,0 +1,691 @@
+package com.zupp.gestures.ui.settings
+
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material.icons.rounded.Gesture
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.zupp.gestures.core.model.ActionSpec
+import com.zupp.gestures.core.model.GestureId
+import com.zupp.gestures.ui.common.actionIcon
+import com.zupp.gestures.ui.common.displayTitle
+import com.zupp.gestures.ui.common.gestureIcon
+import com.zupp.gestures.ui.components.GlassCard
+import com.zupp.gestures.ui.components.IconBadge
+import com.zupp.gestures.ui.components.SectionLabel
+import com.zupp.gestures.ui.components.StatusPill
+import com.zupp.gestures.ui.components.ZuppBackground
+import com.zupp.gestures.ui.components.ZuppDivider
+import com.zupp.gestures.ui.components.ZuppTopBar
+import com.zupp.gestures.ui.theme.ZuppColors
+
+@Composable
+fun SettingsScreen(
+    bindings: Map<GestureId, ActionSpec>,
+    dockPackages: List<String>,
+    dockVisible: Boolean,
+    hapticsEnabled: Boolean,
+    isDefaultLauncher: Boolean,
+    isAccessibilityEnabled: Boolean,
+    onChangeHomeApp: () -> Unit,
+    onOpenSystemSettings: () -> Unit,
+    onOpenAppInfo: () -> Unit,
+    themedIcons: Boolean,
+    wallpaperColors: Boolean,
+    notificationDots: Boolean,
+    isNotificationAccessGranted: Boolean,
+    onThemedIconsChange: (Boolean) -> Unit,
+    onWallpaperColorsChange: (Boolean) -> Unit,
+    onNotificationDotsChange: (Boolean) -> Unit,
+    onOpenWallpaperPicker: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    listState: LazyListState,
+    onGestureClick: (GestureId) -> Unit,
+    onDockVisibleChange: (Boolean) -> Unit,
+    onEditDock: () -> Unit,
+    onHapticsChange: (Boolean) -> Unit,
+    onOpenOnboarding: () -> Unit,
+    onOpenAccessibilitySetup: () -> Unit,
+    onOpenPractice: () -> Unit,
+    onReset: () -> Unit,
+    onBack: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var showResetDialog by remember { mutableStateOf(false) }
+    val setupComplete = isDefaultLauncher && isAccessibilityEnabled
+    val dockCount = dockPackages.size.coerceIn(0, MAX_DOCK_APPS)
+
+    ZuppBackground(modifier = modifier) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .safeDrawingPadding(),
+        ) {
+            ZuppTopBar(title = "Settings", onBack = onBack)
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 32.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                // ---- Hero header ----
+                item(key = "hero") {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        contentPadding = PaddingValues(18.dp),
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconBadge(icon = Icons.Rounded.Gesture, size = 48.dp, iconSize = 24.dp)
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Gestures & inputs",
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = ZuppColors.Text,
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = "13 home gestures + 4 extra inputs",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = ZuppColors.Muted,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // ---- Setup status ----
+                item(key = "setup") {
+                    Column {
+                        SectionLabel("Setup")
+                        GlassCard(
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            SetupStatusRow(
+                                title = "Default launcher",
+                                subtitle = if (isDefaultLauncher) "Zupp is your home app · tap to change"
+                                else "Tap to make Zupp your home app",
+                                ready = isDefaultLauncher,
+                                onClick = onChangeHomeApp,
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            SetupStatusRow(
+                                title = "Accessibility actions",
+                                subtitle = if (isAccessibilityEnabled) "Enabled · notifications, recents, lock"
+                                else "Tap to enable system actions",
+                                ready = isAccessibilityEnabled,
+                                onClick = onOpenAccessibilitySetup,
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(role = Role.Button, onClick = onOpenOnboarding)
+                                    .padding(horizontal = 18.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = if (setupComplete) "Setup guide" else "Finish setup",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (setupComplete) ZuppColors.Muted else ZuppColors.Accent,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Chevron(tint = if (setupComplete) ZuppColors.Muted else ZuppColors.Accent)
+                            }
+                        }
+                    }
+                }
+
+                // ---- System & recovery ----
+                item(key = "system_label") {
+                    Column {
+                        SectionLabel("System & recovery", modifier = Modifier.padding(top = 6.dp))
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            SystemRow(
+                                title = "Change home app",
+                                subtitle = if (isDefaultLauncher) "Switch back to another launcher"
+                                else "Zupp is not your default home app",
+                                icon = Icons.Rounded.Home,
+                                onClick = onChangeHomeApp,
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            SystemRow(
+                                title = "Android settings",
+                                subtitle = "System settings, apps, default apps",
+                                icon = Icons.Rounded.Tune,
+                                onClick = onOpenSystemSettings,
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            SystemRow(
+                                title = "Zupp app info",
+                                subtitle = "Permissions, storage, uninstall",
+                                icon = Icons.Rounded.Info,
+                                onClick = onOpenAppInfo,
+                            )
+                        }
+                    }
+                }
+
+                // ---- Personalization ----
+                item(key = "personalization") {
+                    Column {
+                        SectionLabel("Personalization", modifier = Modifier.padding(top = 6.dp))
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            SystemRow(
+                                title = "Wallpaper & style",
+                                subtitle = "Change wallpaper, colours and icons",
+                                icon = Icons.Rounded.Wallpaper,
+                                onClick = onOpenWallpaperPicker,
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            ToggleRow(
+                                title = "Wallpaper colours",
+                                checked = wallpaperColors,
+                                onCheckedChange = onWallpaperColorsChange,
+                                subtitle = "Tint accents from your wallpaper",
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            ToggleRow(
+                                title = "Themed icons",
+                                checked = themedIcons,
+                                onCheckedChange = onThemedIconsChange,
+                                subtitle = "Monochrome icons for apps that support them",
+                            )
+                        }
+                    }
+                }
+
+                // ---- Notifications ----
+                item(key = "notifications") {
+                    Column {
+                        SectionLabel("Notifications", modifier = Modifier.padding(top = 6.dp))
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            ToggleRow(
+                                title = "Notification dots",
+                                checked = notificationDots,
+                                onCheckedChange = onNotificationDotsChange,
+                                subtitle = "Dot on app icons with notifications",
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            NotificationAccessRow(
+                                granted = isNotificationAccessGranted,
+                                onClick = onOpenNotificationAccess,
+                            )
+                        }
+                    }
+                }
+
+                // ---- Gesture bindings by category ----
+                GestureId.grouped.forEach { (category, gestures) ->
+                    item(key = "label_${category.name}") {
+                        SectionLabel(category.label, modifier = Modifier.padding(top = 6.dp))
+                    }
+                    item(key = "group_${category.name}") {
+                        GlassCard(modifier = Modifier.fillMaxWidth()) {
+                            gestures.forEachIndexed { index, gesture ->
+                                val spec = bindings[gesture]
+                                GestureRow(
+                                    gesture = gesture,
+                                    spec = spec,
+                                    onClick = { onGestureClick(gesture) },
+                                )
+                                if (index != gestures.lastIndex) {
+                                    ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // ---- Dock ----
+                item(key = "dock_label") {
+                    SectionLabel("Dock", modifier = Modifier.padding(top = 6.dp))
+                }
+                item(key = "dock") {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        ToggleRow(
+                            title = "Show dock",
+                            checked = dockVisible,
+                            onCheckedChange = onDockVisibleChange,
+                        )
+                        ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable(role = Role.Button, onClick = onEditDock)
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Dock apps",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ZuppColors.Text,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "$dockCount of $MAX_DOCK_APPS pinned",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ZuppColors.Muted,
+                                )
+                            }
+                            Text(
+                                text = "Edit",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ZuppColors.Accent,
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Chevron()
+                        }
+                    }
+                }
+
+                // ---- Feedback ----
+                item(key = "feedback_label") {
+                    SectionLabel("Feedback", modifier = Modifier.padding(top = 6.dp))
+                }
+                item(key = "feedback") {
+                    GlassCard(modifier = Modifier.fillMaxWidth()) {
+                        ToggleRow(
+                            title = "Haptic feedback",
+                            checked = hapticsEnabled,
+                            onCheckedChange = onHapticsChange,
+                        )
+                    }
+                }
+
+                // ---- Practice ----
+                item(key = "practice_label") {
+                    SectionLabel("Practice", modifier = Modifier.padding(top = 6.dp))
+                }
+                item(key = "practice") {
+                    GlassCard(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onOpenPractice,
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            IconBadge(
+                                icon = Icons.Rounded.PlayArrow,
+                                size = 40.dp,
+                                iconSize = 20.dp,
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Gesture practice",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ZuppColors.Text,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "Try every gesture on a live pad",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ZuppColors.Muted,
+                                )
+                            }
+                            Chevron()
+                        }
+                    }
+                }
+
+                // ---- Reset ----
+                item(key = "reset") {
+                    GlassCard(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 10.dp),
+                        onClick = { showResetDialog = true },
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.RestartAlt,
+                                contentDescription = null,
+                                tint = ZuppColors.Danger,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Spacer(Modifier.width(14.dp))
+                            Text(
+                                text = "Reset gestures to defaults",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = ZuppColors.Danger,
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showResetDialog) {
+        AlertDialog(
+            onDismissRequest = { showResetDialog = false },
+            containerColor = ZuppColors.Panel,
+            titleContentColor = ZuppColors.Text,
+            textContentColor = ZuppColors.Muted,
+            title = { Text(text = "Reset all gesture bindings?") },
+            text = {
+                Text(
+                    text = "Every gesture returns to Zupp's default action. Custom app and shortcut choices will be cleared.",
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetDialog = false
+                        onReset()
+                    },
+                ) {
+                    Text(text = "Reset", color = ZuppColors.Danger)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetDialog = false }) {
+                    Text(text = "Cancel", color = ZuppColors.Muted)
+                }
+            },
+        )
+    }
+}
+
+private const val MAX_DOCK_APPS = 4
+
+@Composable
+private fun SetupStatusRow(
+    title: String,
+    subtitle: String,
+    ready: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = ZuppColors.Text,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = ZuppColors.Muted,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        StatusPill(
+            text = if (ready) "Ready" else "Needs setup",
+            active = ready,
+        )
+        Spacer(Modifier.width(4.dp))
+        Chevron()
+    }
+}
+
+@Composable
+private fun SystemRow(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(
+            icon = icon,
+            size = 40.dp,
+            iconSize = 20.dp,
+            tint = ZuppColors.Text,
+            background = ZuppColors.PanelHi,
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                color = ZuppColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = ZuppColors.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Chevron()
+    }
+}
+
+@Composable
+private fun GestureRow(
+    gesture: GestureId,
+    spec: ActionSpec?,
+    onClick: () -> Unit,
+) {
+    val bound = spec != null
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(
+            icon = gestureIcon(gesture),
+            size = 40.dp,
+            iconSize = 20.dp,
+            tint = if (bound) ZuppColors.Accent else ZuppColors.Muted,
+            background = if (bound) {
+                ZuppColors.Accent.copy(alpha = 0.12f)
+            } else {
+                ZuppColors.PanelHi
+            },
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = gesture.title,
+                style = MaterialTheme.typography.titleSmall,
+                color = ZuppColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (spec != null) {
+                    Icon(
+                        imageVector = actionIcon(spec.type),
+                        contentDescription = null,
+                        tint = ZuppColors.Accent,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Spacer(Modifier.width(5.dp))
+                }
+                Text(
+                    text = spec?.displayTitle() ?: "Not set",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ZuppColors.Muted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+        Spacer(Modifier.width(8.dp))
+        Chevron()
+    }
+}
+
+@Composable
+private fun ToggleRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+    subtitle: String? = null,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onCheckedChange)
+            .padding(start = 18.dp, end = 12.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = ZuppColors.Text,
+            )
+            if (subtitle != null) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ZuppColors.Muted,
+                )
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = ZuppColors.OnAccent,
+                checkedTrackColor = ZuppColors.Accent,
+                checkedBorderColor = Color.Transparent,
+                uncheckedThumbColor = ZuppColors.Muted,
+                uncheckedTrackColor = ZuppColors.PanelHi,
+                uncheckedBorderColor = ZuppColors.StrokeStrong,
+            ),
+        )
+    }
+}
+
+@Composable
+private fun NotificationAccessRow(
+    granted: Boolean,
+    onClick: () -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconBadge(
+            icon = Icons.Rounded.Notifications,
+            size = 40.dp,
+            iconSize = 20.dp,
+            tint = if (granted) ZuppColors.Accent else ZuppColors.Muted,
+            background = if (granted) {
+                ZuppColors.Accent.copy(alpha = 0.12f)
+            } else {
+                ZuppColors.PanelHi
+            },
+        )
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = "Notification access",
+                style = MaterialTheme.typography.titleSmall,
+                color = ZuppColors.Text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = if (granted) "Granted · dots are live"
+                else "Tap to allow Zupp to show notification dots",
+                style = MaterialTheme.typography.bodySmall,
+                color = ZuppColors.Muted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        StatusPill(
+            text = if (granted) "Ready" else "Off",
+            active = granted,
+        )
+        Spacer(Modifier.width(4.dp))
+        Chevron()
+    }
+}
+
+@Composable
+private fun Chevron(tint: Color = ZuppColors.Muted) {
+    Icon(
+        imageVector = Icons.Rounded.ChevronRight,
+        contentDescription = null,
+        tint = tint,
+        modifier = Modifier.size(20.dp),
+    )
+}

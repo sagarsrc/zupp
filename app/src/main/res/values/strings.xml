@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Zupp</string>
+    <string name="accessibility_label">Zupp gesture actions</string>
+    <string name="accessibility_description">Lets Zupp perform system actions you assign to home-screen gestures: notifications, Quick Settings, recents, and locking the screen. Zupp never reads screen content.</string>
+    <string name="notification_listener_label">Zupp notification dots</string>
+</resources>
