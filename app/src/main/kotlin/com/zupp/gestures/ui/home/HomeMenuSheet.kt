@@ -10,9 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.BottomSheetDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -38,6 +40,8 @@ fun HomeMenuSheet(
     onOpenSettings: () -> Unit,
     onChangeHomeApp: () -> Unit,
     onAddPane: () -> Unit,
+    onAddWidget: () -> Unit,
+    onAddApps: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -58,6 +62,24 @@ fun HomeMenuSheet(
                 style = MaterialTheme.typography.titleLarge,
                 color = ZuppColors.Text,
                 modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
+            )
+            HomeMenuRow(
+                icon = Icons.Rounded.Apps,
+                title = "Add apps",
+                subtitle = "Pick apps to place on this pane",
+                onClick = {
+                    onDismiss()
+                    onAddApps()
+                },
+            )
+            HomeMenuRow(
+                icon = Icons.Rounded.Widgets,
+                title = "Add widget",
+                subtitle = "Place a widget on this pane",
+                onClick = {
+                    onDismiss()
+                    onAddWidget()
+                },
             )
             HomeMenuRow(
                 icon = Icons.Rounded.Add,

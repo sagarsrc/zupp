@@ -1,8 +1,12 @@
 package com.zupp.gestures.ui.app
 
+import android.app.Activity
+import android.appwidget.AppWidgetProviderInfo
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.Uri
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
@@ -48,6 +52,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -79,6 +84,8 @@ import com.zupp.gestures.ui.drawer.AppDrawer
 import com.zupp.gestures.ui.home.AppContextMenu
 import com.zupp.gestures.ui.home.FolderSheet
 import com.zupp.gestures.ui.home.HomeMenuSheet
+import com.zupp.gestures.ui.home.PaneAppPickerSheet
+import com.zupp.gestures.ui.home.WidgetPickerSheet
 import com.zupp.gestures.ui.home.HomeScreen
 import com.zupp.gestures.ui.home.HomeState
 import com.zupp.gestures.ui.onboarding.OnboardingScreen
@@ -88,6 +95,7 @@ import com.zupp.gestures.ui.settings.SettingsScreen
 import com.zupp.gestures.ui.settings.pickers.DockEditorSheet
 import com.zupp.gestures.ui.testpad.GesturePracticeScreen
 import com.zupp.gestures.ui.theme.ZuppColors
+import com.zupp.gestures.widget.WidgetHostRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -138,6 +146,15 @@ private fun homeHint(bindings: Map<GestureId, ActionSpec>): String {
     }.take(2).joinToString("  ·  ")
 }
 
+private enum class WidgetStage { BIND, CONFIGURE }
+
+private data class PendingWidget(
+    val appWidgetId: Int,
+    val info: AppWidgetProviderInfo,
+    val pageIndex: Int,
+    val stage: WidgetStage,
+)
+
 /**
  * Root of the Zupp launcher: owns navigation, overlays, permission status, the app list,
  * the home workspace, gesture feedback, and routes every gesture to its bound action.
@@ -187,6 +204,7 @@ fun AppRoot(settings: SettingsRepository) {
 
     val workspaceRepository = remember(context) { WorkspaceRepository.get(context.applicationContext) }
     val workspace by workspaceRepository.state.collectAsStateWithLifecycle()
+    val widgetHost = remember(context) { WidgetHostRepository.get(context.applicationContext) }
     val recentRepository = remember(context) { RecentAppsRepository.get(context.applicationContext) }
     val recentKeys by recentRepository.recentKeys.collectAsStateWithLifecycle()
     val usageRepository = remember(context) { AppUsageRepository.get(context.applicationContext) }
@@ -207,12 +225,16 @@ fun AppRoot(settings: SettingsRepository) {
     var practiceFrom by rememberSaveable { mutableStateOf(Screen.HOME) }
     var detailGestureName by rememberSaveable { mutableStateOf<String?>(null) }
     var overlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
+    var pendingDrawerSearch by remember { mutableStateOf(false) }
     var showDockEditor by rememberSaveable { mutableStateOf(false) }
     // Pane index, left to right: 0 = Groups, 1..pages.size = home panes (1 = Home),
     // pages.size + 1 = App drawer.
     // A launcher always opens on the central Home pane (never restore the drawer pane on cold start).
     var pane by remember { mutableStateOf(1) }
     var showHomeMenu by remember { mutableStateOf(false) }
+    var widgetPickerPage by remember { mutableStateOf<Int?>(null) }
+    var appPickerPage by remember { mutableStateOf<Int?>(null) }
+    var pendingWidget by remember { mutableStateOf<PendingWidget?>(null) }
     var contextMenuApp by remember { mutableStateOf<AppInfo?>(null) }
     var openFolder by remember { mutableStateOf<OpenFolder?>(null) }
     val settingsListState: LazyListState = rememberLazyListState()
@@ -263,6 +285,11 @@ fun AppRoot(settings: SettingsRepository) {
 
     val drawerPane = workspace.pages.size + 1
     val drawerPaneState = rememberUpdatedState(drawerPane)
+    // Swipe-up / search opens the drawer with search active; reopening via the Home button
+    // without that request shows the normal drawer.
+    LaunchedEffect(pane, drawerPane) {
+        if (pane != drawerPane) pendingDrawerSearch = false
+    }
 
     fun changeHomeApp() {
         refreshPermissions()
@@ -281,8 +308,10 @@ fun AppRoot(settings: SettingsRepository) {
                 showDockEditor = false
                 openFolder = null
                 screen = Screen.HOME
-                overlay = Overlay.NONE
+                // App Drawer is the right-most pane; open it normally.
+                pendingDrawerSearch = false
                 pane = drawerPaneState.value
+                overlay = Overlay.NONE
             }
 
             override fun openZuppSettings() {
@@ -298,7 +327,10 @@ fun AppRoot(settings: SettingsRepository) {
                 showDockEditor = false
                 openFolder = null
                 screen = Screen.HOME
-                overlay = Overlay.SEARCH
+                // Search lives in the App Drawer: open the right-most pane with search active.
+                pendingDrawerSearch = true
+                pane = drawerPaneState.value
+                overlay = Overlay.NONE
             }
 
             override fun toggleDock() {
@@ -322,6 +354,81 @@ fun AppRoot(settings: SettingsRepository) {
                 duration = if (actionLabel != null) SnackbarDuration.Long else SnackbarDuration.Short,
             )
             if (result == SnackbarResult.ActionPerformed) onAction?.invoke()
+        }
+    }
+
+    fun addBoundWidget(appWidgetId: Int, info: AppWidgetProviderInfo, pageIndex: Int) {
+        if (workspaceRepository.addWidget(pageIndex, appWidgetId, 2, 2)) {
+            val label = runCatching { info.loadLabel(context.packageManager).toString() }
+                .getOrNull()?.takeIf { it.isNotBlank() }
+            notify(if (label == null) "Widget added" else "$label added")
+        } else {
+            widgetHost.deleteId(appWidgetId)
+            notify("No free 2×2 space on this pane")
+        }
+    }
+
+    val widgetConfigureLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val pending = pendingWidget
+        pendingWidget = null
+        if (pending == null) return@rememberLauncherForActivityResult
+        if (result.resultCode == Activity.RESULT_OK) {
+            addBoundWidget(pending.appWidgetId, pending.info, pending.pageIndex)
+        } else {
+            widgetHost.deleteId(pending.appWidgetId)
+        }
+    }
+
+    val widgetBindLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult(),
+    ) { result ->
+        val pending = pendingWidget
+        pendingWidget = null
+        if (pending == null) return@rememberLauncherForActivityResult
+        if (result.resultCode != Activity.RESULT_OK) {
+            widgetHost.deleteId(pending.appWidgetId)
+            return@rememberLauncherForActivityResult
+        }
+        val configure = widgetHost.configureIntent(pending.appWidgetId, pending.info)
+        if (configure != null) {
+            pendingWidget = pending.copy(stage = WidgetStage.CONFIGURE)
+            try {
+                widgetConfigureLauncher.launch(configure)
+            } catch (_: Exception) {
+                pendingWidget = null
+                addBoundWidget(pending.appWidgetId, pending.info, pending.pageIndex)
+            }
+        } else {
+            addBoundWidget(pending.appWidgetId, pending.info, pending.pageIndex)
+        }
+    }
+
+    fun startAddWidget(info: AppWidgetProviderInfo, pageIndex: Int) {
+        val id = widgetHost.allocateId()
+        if (widgetHost.tryBind(id, info)) {
+            val configure = widgetHost.configureIntent(id, info)
+            if (configure != null) {
+                pendingWidget = PendingWidget(id, info, pageIndex, WidgetStage.CONFIGURE)
+                try {
+                    widgetConfigureLauncher.launch(configure)
+                } catch (_: Exception) {
+                    pendingWidget = null
+                    addBoundWidget(id, info, pageIndex)
+                }
+            } else {
+                addBoundWidget(id, info, pageIndex)
+            }
+        } else {
+            pendingWidget = PendingWidget(id, info, pageIndex, WidgetStage.BIND)
+            try {
+                widgetBindLauncher.launch(widgetHost.bindIntent(id, info))
+            } catch (_: Exception) {
+                pendingWidget = null
+                widgetHost.deleteId(id)
+                notify("Couldn't open widget binding")
+            }
         }
     }
 
@@ -417,7 +524,18 @@ fun AppRoot(settings: SettingsRepository) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 refreshPermissions()
-                if (!appsLoaded || apps.isEmpty()) appsReloadKey++
+                // Re-scan when packages changed while we were in the background (e.g. after
+                // uninstalling an app via the system dialog). Comparing launchable keys keeps
+                // icon rendering off the common resume path.
+                scope.launch {
+                    val installed = withContext(Dispatchers.Default) { appRepository.installedKeys() }
+                    val current = apps.map { it.key }.toSet()
+                    if (!appsLoaded || apps.isEmpty() ||
+                        (installed.isNotEmpty() && installed != current)
+                    ) {
+                        appsReloadKey++
+                    }
+                }
             }
             // Leaving the launcher (app launched, screen off, switched away) closes any open
             // folder so returning home never restores a stale folder sheet.
@@ -427,6 +545,32 @@ fun AppRoot(settings: SettingsRepository) {
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    // Refresh immediately when packages are installed, updated, disabled or uninstalled
+    // (covers changes that happen while the launcher stays in the foreground).
+    DisposableEffect(context) {
+        val appContext = context.applicationContext
+        val filter = IntentFilter().apply {
+            addAction(Intent.ACTION_PACKAGE_ADDED)
+            addAction(Intent.ACTION_PACKAGE_REMOVED)
+            addAction(Intent.ACTION_PACKAGE_CHANGED)
+            addAction(Intent.ACTION_PACKAGE_REPLACED)
+            addDataScheme("package")
+        }
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                appsReloadKey++
+            }
+        }
+        ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        onDispose {
+            try {
+                appContext.unregisterReceiver(receiver)
+            } catch (_: Exception) {
+                // Receiver already gone (process teardown); nothing to clean up.
+            }
+        }
     }
 
     // Also re-check whenever we open the setup-sensitive screens.
@@ -614,6 +758,9 @@ fun AppRoot(settings: SettingsRepository) {
                     onGestureClick = { gesture -> detailGestureName = gesture.name },
                     onDockVisibleChange = { settings.setDockVisible(it) },
                     onEditDock = { showDockEditor = true },
+                    gridCols = workspace.cols,
+                    gridRows = workspace.rows,
+                    onGridChange = { cols, rows -> workspaceRepository.setGrid(cols, rows) },
                     onHapticsChange = { settings.setHapticsEnabled(it) },
                     onOpenOnboarding = {
                         onboardingFromSettings = true
@@ -663,11 +810,13 @@ fun AppRoot(settings: SettingsRepository) {
                     groupOrder = groupOrder,
                     hiddenSections = hiddenSections,
                     pane = pane,
+                    gridCols = workspace.cols,
+                    gridRows = workspace.rows,
                     onPaneChange = { target -> pane = target.coerceIn(0, workspace.pages.size + 1) },
                     onAddPane = {
                         val newPages = workspace.pages + HomePage(
                             "page-${java.util.UUID.randomUUID().toString().take(8)}",
-                            List(WORKSPACE_CELLS) { null },
+                            List(workspace.cols * workspace.rows) { null },
                         )
                         workspaceRepository.setPages(newPages)
                         pane = newPages.size // the new page's pane index (pageIndex + 1)
@@ -694,6 +843,11 @@ fun AppRoot(settings: SettingsRepository) {
                         pane = pane.coerceIn(0, pages.size + 1)
                     },
                     onOpenFolder = { page, folder -> openFolder = OpenFolder(page.id, folder.itemId) },
+                    onRemoveWidget = { widget ->
+                        if (workspaceRepository.removeWidget(widget.appWidgetId)) {
+                            widgetHost.deleteId(widget.appWidgetId)
+                        }
+                    },
                     onLongPressApp = { app -> contextMenuApp = app },
                     onLongPressEmpty = { showHomeMenu = true },
                     onOpenApp = { app -> launchApp(app) },
@@ -729,7 +883,7 @@ fun AppRoot(settings: SettingsRepository) {
                                 launchApp(app)
                             },
                             onLongPressApp = { app -> contextMenuApp = app },
-                            onSearch = { overlay = Overlay.SEARCH },
+                            startSearch = pendingDrawerSearch,
                             onOpenSettings = {
                                 overlay = Overlay.NONE
                                 screen = Screen.SETTINGS
@@ -803,16 +957,6 @@ fun AppRoot(settings: SettingsRepository) {
                     launchApp(app)
                 },
                 onDismiss = { overlay = Overlay.NONE },
-                onOpenSettings = {
-                    overlay = Overlay.NONE
-                    screen = Screen.SETTINGS
-                },
-                onChangeHomeApp = {
-                    overlay = Overlay.NONE
-                    changeHomeApp()
-                },
-                onOpenSystemSettings = { PermissionChecker.openSystemSettings(context) },
-                onOpenAppInfo = { PermissionChecker.openAppInfo(context) },
                 onWebSearch = { query ->
                     overlay = Overlay.NONE
                     webSearch(query)
@@ -833,6 +977,7 @@ fun AppRoot(settings: SettingsRepository) {
         }
 
         if (showHomeMenu) {
+            val menuPage = (pane - 1).coerceIn(0, (workspace.pages.size - 1).coerceAtLeast(0))
             HomeMenuSheet(
                 onDismiss = { showHomeMenu = false },
                 onWallpaper = { PermissionChecker.openWallpaperPicker(context) },
@@ -841,11 +986,49 @@ fun AppRoot(settings: SettingsRepository) {
                 onAddPane = {
                     val newPages = workspace.pages + HomePage(
                         "page-${java.util.UUID.randomUUID().toString().take(8)}",
-                        List(WORKSPACE_CELLS) { null },
+                        List(workspace.cols * workspace.rows) { null },
                     )
                     workspaceRepository.setPages(newPages)
                     pane = newPages.size
                 },
+                onAddWidget = { widgetPickerPage = menuPage },
+                onAddApps = { appPickerPage = menuPage },
+            )
+        }
+
+        val pickerPage = widgetPickerPage
+        if (pickerPage != null) {
+            val providers = remember(pickerPage) { widgetHost.installedProviders() }
+            WidgetPickerSheet(
+                providers = providers,
+                onPick = { info ->
+                    val target = pickerPage
+                    widgetPickerPage = null
+                    startAddWidget(info, target)
+                },
+                onDismiss = { widgetPickerPage = null },
+            )
+        }
+
+        val appPicker = appPickerPage
+        if (appPicker != null) {
+            val page = workspace.pages.getOrNull(appPicker)
+            val existing = remember(page) {
+                page?.cells?.filterIsInstance<HomeItem.App>()?.map { it.ref.key }?.toSet().orEmpty()
+            }
+            PaneAppPickerSheet(
+                apps = apps,
+                existingKeys = existing,
+                themedIcons = themedIcons,
+                onToggle = { app ->
+                    val ref = app.ref
+                    if (!workspaceRepository.removeAppFromPage(appPicker, ref)) {
+                        if (!workspaceRepository.addAppToPage(appPicker, ref)) {
+                            notify("No free space on this pane")
+                        }
+                    }
+                },
+                onDismiss = { appPickerPage = null },
             )
         }
 

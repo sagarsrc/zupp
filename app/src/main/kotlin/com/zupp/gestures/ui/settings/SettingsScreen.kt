@@ -1,6 +1,8 @@
 package com.zupp.gestures.ui.settings
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
@@ -90,6 +92,9 @@ fun SettingsScreen(
     onGestureClick: (GestureId) -> Unit,
     onDockVisibleChange: (Boolean) -> Unit,
     onEditDock: () -> Unit,
+    gridCols: Int,
+    gridRows: Int,
+    onGridChange: (Int, Int) -> Unit,
     onHapticsChange: (Boolean) -> Unit,
     onOpenOnboarding: () -> Unit,
     onOpenAccessibilitySetup: () -> Unit,
@@ -248,6 +253,58 @@ fun SettingsScreen(
                                 onCheckedChange = onThemedIconsChange,
                                 subtitle = "Monochrome icons for apps that support them",
                             )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 18.dp, vertical = 12.dp),
+                            ) {
+                                Text(
+                                    text = "Home grid",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = ZuppColors.Text,
+                                )
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = "Columns and rows on home panes",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ZuppColors.Muted,
+                                )
+                                Spacer(Modifier.height(10.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Columns",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ZuppColors.Muted,
+                                        modifier = Modifier.width(74.dp),
+                                    )
+                                    listOf(4, 5).forEach { cols ->
+                                        GridChoiceChip(
+                                            label = "$cols",
+                                            selected = gridCols == cols,
+                                            onClick = { onGridChange(cols, gridRows) },
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                }
+                                Spacer(Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        text = "Rows",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = ZuppColors.Muted,
+                                        modifier = Modifier.width(74.dp),
+                                    )
+                                    listOf(5, 6).forEach { rows ->
+                                        GridChoiceChip(
+                                            label = "$rows",
+                                            selected = gridRows == rows,
+                                            onClick = { onGridChange(gridCols, rows) },
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -754,5 +811,24 @@ private fun Chevron(tint: Color = ZuppColors.Muted) {
         contentDescription = null,
         tint = tint,
         modifier = Modifier.size(20.dp),
+    )
+}
+
+@Composable
+private fun GridChoiceChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Text(
+        text = label,
+        style = MaterialTheme.typography.labelLarge,
+        color = if (selected) ZuppColors.Ink else ZuppColors.Text,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(if (selected) ZuppColors.Accent else ZuppColors.PanelHi)
+            .border(1.dp, if (selected) ZuppColors.Accent else ZuppColors.Stroke, RoundedCornerShape(50))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = 18.dp, vertical = 8.dp),
     )
 }

@@ -42,7 +42,7 @@ class SettingsRepository private constructor(context: Context) {
             }
             // One-time seed for installs that predate the rotation gestures: bind them only if
             // the user has not set anything for those gestures.
-            if (saved[ROTATION_SEEDED] != true) {
+            val withRotation = if (saved[ROTATION_SEEDED] != true) {
                 val missing = ROTATION_GESTURES.filter { it !in loaded }
                 persist {
                     putBoolean(ROTATION_SEEDED, true)
@@ -53,6 +53,18 @@ class SettingsRepository private constructor(context: Context) {
                 loaded + missing.mapNotNull { gesture -> defaultBindings[gesture]?.let { gesture to it } }
             } else {
                 loaded
+            }
+            // Swipe up is unbound by default (iPhone-style panes; user assigns it later).
+            // Clear the old default only when it is still the default OPEN_APP_DRAWER binding.
+            if (saved[SWIPE_UP_CLEARED] != true) {
+                val removeDefault = withRotation[GestureId.SWIPE_UP]?.type == ActionType.OPEN_APP_DRAWER
+                persist {
+                    putBoolean(SWIPE_UP_CLEARED, true)
+                    if (removeDefault) remove(key(GestureId.SWIPE_UP))
+                }
+                if (removeDefault) withRotation - GestureId.SWIPE_UP else withRotation
+            } else {
+                withRotation
             }
         } else {
             writeDefaults()
@@ -105,6 +117,7 @@ class SettingsRepository private constructor(context: Context) {
         persist {
             putBoolean(INITIALIZED, true)
             putBoolean(ROTATION_SEEDED, true)
+            putBoolean(SWIPE_UP_CLEARED, true)
             for (gesture in GestureId.entries) {
                 val action = defaultBindings[gesture]
                 if (action == null) remove(key(gesture)) else putString(key(gesture), ActionCodec.encode(action))
@@ -190,6 +203,7 @@ class SettingsRepository private constructor(context: Context) {
         private const val NOTIFICATION_DOTS = "notification_dots"
         private const val DOCK_STOCK_SEEDED = "dock_stock_seeded_v1"
         private const val ROTATION_SEEDED = "rotation_seeded_v1"
+        private const val SWIPE_UP_CLEARED = "swipe_up_cleared_v1"
 
         private val ROTATION_GESTURES = listOf(
             GestureId.ROTATE_CLOCKWISE,
@@ -204,7 +218,7 @@ class SettingsRepository private constructor(context: Context) {
         }
 
         val defaultBindings: Map<GestureId, ActionSpec> = buildMap {
-            put(GestureId.SWIPE_UP, ActionSpec.builtin(ActionType.OPEN_APP_DRAWER))
+            // Swipe up intentionally unbound (user assigns it later).
             put(GestureId.SWIPE_DOWN, ActionSpec.builtin(ActionType.EXPAND_NOTIFICATIONS))
             put(GestureId.DOUBLE_TAP, ActionSpec.builtin(ActionType.LOCK_SCREEN))
             put(GestureId.DOUBLE_TAP_SWIPE_UP, ActionSpec.builtin(ActionType.OPEN_RECENTS))

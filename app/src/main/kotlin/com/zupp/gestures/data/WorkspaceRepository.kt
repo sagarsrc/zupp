@@ -46,7 +46,8 @@ class WorkspaceRepository private constructor(context: Context) {
     /** Replaces the pages with the stock-style layout (once) and persists the marker. */
     @Synchronized
     fun applyStockLayout(pages: List<HomePage>) {
-        val next = WorkspaceState(pages).normalized()
+        val current = mutableState.value.normalized()
+        val next = WorkspaceState(pages, current.cols, current.rows).normalized()
         persist(next)
         markStockLayoutApplied()
     }
@@ -59,13 +60,13 @@ class WorkspaceRepository private constructor(context: Context) {
     fun applyCleanHome() {
         val current = mutableState.value.normalized()
         val pages = current.pages.toMutableList()
-        val emptyCells = List(WORKSPACE_CELLS) { null }
+        val emptyCells = List(current.cellsPerPage) { null }
         if (pages.isEmpty()) {
             pages.add(HomePage("page-0", emptyCells))
         } else {
             pages[0] = pages[0].copy(cells = emptyCells)
         }
-        persist(WorkspaceState(pages))
+        persist(WorkspaceState(pages, current.cols, current.rows))
         try {
             preferences?.edit()?.putBoolean(KEY_HOME_CLEAN, true)?.apply()
         } catch (error: RuntimeException) {
@@ -84,7 +85,8 @@ class WorkspaceRepository private constructor(context: Context) {
     /** Replace all pages and persist. */
     @Synchronized
     fun setPages(pages: List<HomePage>) {
-        val next = WorkspaceState(pages).normalized()
+        val current = mutableState.value.normalized()
+        val next = WorkspaceState(pages, current.cols, current.rows).normalized()
         persist(next)
     }
 
@@ -92,7 +94,8 @@ class WorkspaceRepository private constructor(context: Context) {
     @Synchronized
     fun seed(refs: List<AppRef>, maxApps: Int = 8) {
         if (seeded) return
-        val cells = MutableList<HomeItem?>(WORKSPACE_CELLS) { null }
+        val current = mutableState.value.normalized()
+        val cells = MutableList<HomeItem?>(current.cellsPerPage) { null }
         var placed = 0
         for (ref in refs.distinctBy { it.key }) {
             if (placed >= maxApps) break
@@ -101,7 +104,7 @@ class WorkspaceRepository private constructor(context: Context) {
             cells[index] = HomeItem.App(ref)
             placed++
         }
-        val next = WorkspaceState(listOf(HomePage("page-0", cells)))
+        val next = WorkspaceState(listOf(HomePage("page-0", cells)), current.cols, current.rows)
         persist(next)
         markSeeded()
     }
@@ -114,6 +117,60 @@ class WorkspaceRepository private constructor(context: Context) {
         }
     }
 
+    /** Cell indices occupied by any non-null item or covered by a multi-cell widget. */
+    private fun occupiedCells(cells: List<HomeItem?>, cols: Int, rows: Int): Set<Int> {
+        val occupied = HashSet<Int>()
+        cells.forEachIndexed { index, item ->
+            if (item == null) return@forEachIndexed
+            occupied.add(index)
+            if (item is HomeItem.Widget) {
+                val row = index / cols
+                val col = index % cols
+                for (dy in 0 until item.spanYClamped) {
+                    for (dx in 0 until item.spanXClamped) {
+                        val r = row + dy
+                        val c = col + dx
+                        if (r < rows && c < cols) occupied.add(r * cols + c)
+                    }
+                }
+            }
+        }
+        return occupied
+    }
+
+    /** First cell index where a [spanX]×[spanY] widget fits without touching existing cells. */
+    private fun findWidgetAnchor(
+        cells: List<HomeItem?>,
+        cols: Int,
+        rows: Int,
+        spanX: Int,
+        spanY: Int,
+    ): Int? {
+        if (spanX > cols || spanY > rows) return null
+        val occupied = occupiedCells(cells, cols, rows)
+        for (row in 0..(rows - spanY)) {
+            for (col in 0..(cols - spanX)) {
+                var free = true
+                loop@ for (dy in 0 until spanY) {
+                    for (dx in 0 until spanX) {
+                        if ((row + dy) * cols + (col + dx) in occupied) {
+                            free = false
+                            break@loop
+                        }
+                    }
+                }
+                if (free) return row * cols + col
+            }
+        }
+        return null
+    }
+
+    /** First free cell on [page] considering widget-covered cells, or -1. */
+    private fun firstFreeCell(page: HomePage, cols: Int, rows: Int): Int {
+        val occupied = occupiedCells(page.cells, cols, rows)
+        return page.cells.indices.firstOrNull { it !in occupied } ?: -1
+    }
+
     /** Places [ref] in the first empty cell on the first page that has one, adding a page if needed. */
     @Synchronized
     fun addAppToFirstFree(ref: AppRef): Boolean {
@@ -123,23 +180,144 @@ class WorkspaceRepository private constructor(context: Context) {
         }
         val pages = current.pages.toMutableList()
         for (p in pages.indices) {
-            val idx = pages[p].cells.indexOfFirst { it == null }
+            val idx = firstFreeCell(pages[p], current.cols, current.rows)
             if (idx >= 0) {
                 val cells = pages[p].cells.toMutableList()
                 cells[idx] = HomeItem.App(ref)
                 pages[p] = pages[p].copy(cells = cells)
-                persist(WorkspaceState(pages))
+                persist(WorkspaceState(pages, current.cols, current.rows))
                 return true
             }
         }
-        val cells = MutableList<HomeItem?>(WORKSPACE_CELLS) { null }
+        val cells = MutableList<HomeItem?>(current.cellsPerPage) { null }
         cells[0] = HomeItem.App(ref)
         pages.add(HomePage(newPageId(), cells))
-        persist(WorkspaceState(pages))
+        persist(WorkspaceState(pages, current.cols, current.rows))
         return true
     }
 
+    /** Adds [ref] to [pageIndex] at the first free cell; false if already there or full. */
+    @Synchronized
+    fun addAppToPage(pageIndex: Int, ref: AppRef): Boolean {
+        val current = mutableState.value.normalized()
+        val pages = current.pages.toMutableList()
+        val idx = pageIndex.coerceIn(0, pages.size - 1)
+        val page = pages[idx]
+        if (page.cells.any { it is HomeItem.App && it.ref == ref }) return false
+        val cell = firstFreeCell(page, current.cols, current.rows)
+        if (cell < 0) return false
+        val cells = page.cells.toMutableList()
+        cells[cell] = HomeItem.App(ref)
+        pages[idx] = page.copy(cells = cells)
+        persist(WorkspaceState(pages, current.cols, current.rows))
+        return true
+    }
+
+    /** Removes a top-level app from [pageIndex]; returns true when it was present. */
+    @Synchronized
+    fun removeAppFromPage(pageIndex: Int, ref: AppRef): Boolean {
+        val current = mutableState.value.normalized()
+        val pages = current.pages.toMutableList()
+        val idx = pageIndex.coerceIn(0, pages.size - 1)
+        val page = pages[idx]
+        var removed = false
+        val cells = page.cells.map { item ->
+            if (item is HomeItem.App && item.ref == ref) {
+                removed = true
+                null
+            } else {
+                item
+            }
+        }
+        if (removed) {
+            pages[idx] = page.copy(cells = cells)
+            persist(WorkspaceState(pages, current.cols, current.rows))
+        }
+        return removed
+    }
+
+    /** Changes the home-pane grid size and reflows items into the new grid. */
+    @Synchronized
+    fun setGrid(cols: Int, rows: Int) {
+        val current = mutableState.value.normalized()
+        val (newCols, newRows) = normalizeGrid(cols, rows)
+        if (newCols == current.cols && newRows == current.rows) return
+        val newCount = newCols * newRows
+        val result = ArrayList<HomePage>()
+        for (oldPage in current.pages) {
+            var newPage = HomePage(oldPage.id, List(newCount) { null })
+            val items = oldPage.cells.filterNotNull()
+            for (item in items) {
+                val spanX = (item as? HomeItem.Widget)?.spanXClamped ?: 1
+                val spanY = (item as? HomeItem.Widget)?.spanYClamped ?: 1
+                val anchor = if (item is HomeItem.Widget) {
+                    findWidgetAnchor(newPage.cells, newCols, newRows, spanX, spanY)
+                } else {
+                    firstFreeCell(newPage, newCols, newRows).takeIf { it >= 0 }
+                }
+                if (anchor == null) {
+                    result.add(newPage)
+                    newPage = HomePage(newPageId(), List(newCount) { null })
+                    val retry = if (item is HomeItem.Widget) {
+                        findWidgetAnchor(newPage.cells, newCols, newRows, spanX, spanY)
+                    } else {
+                        firstFreeCell(newPage, newCols, newRows).takeIf { it >= 0 }
+                    } ?: continue
+                    val cells = newPage.cells.toMutableList()
+                    cells[retry] = item
+                    newPage = newPage.copy(cells = cells)
+                } else {
+                    val cells = newPage.cells.toMutableList()
+                    cells[anchor] = item
+                    newPage = newPage.copy(cells = cells)
+                }
+            }
+            result.add(newPage)
+        }
+        val pages = result.ifEmpty { listOf(HomePage("page-0", List(newCount) { null })) }
+        persist(WorkspaceState(pages, newCols, newRows))
+    }
+
     private fun newPageId(): String = "page-${UUID.randomUUID().toString().take(8)}"
+
+    /** Adds a widget to [pageIndex] if a [spanX]×[spanY] slot is free. */
+    @Synchronized
+    fun addWidget(pageIndex: Int, appWidgetId: Int, spanX: Int = 2, spanY: Int = 2): Boolean {
+        val current = mutableState.value.normalized()
+        val pages = current.pages.toMutableList()
+        val idx = pageIndex.coerceIn(0, pages.size - 1)
+        val page = pages[idx]
+        val anchor = findWidgetAnchor(page.cells, current.cols, current.rows, spanX, spanY)
+            ?: return false
+        val cells = page.cells.toMutableList()
+        cells[anchor] = HomeItem.Widget(
+            itemId = "widget:$appWidgetId",
+            appWidgetId = appWidgetId,
+            spanX = spanX,
+            spanY = spanY,
+        )
+        pages[idx] = page.copy(cells = cells)
+        persist(WorkspaceState(pages, current.cols, current.rows))
+        return true
+    }
+
+    /** Removes a widget from every page; returns true when it was present. */
+    @Synchronized
+    fun removeWidget(appWidgetId: Int): Boolean {
+        val current = mutableState.value.normalized()
+        var removed = false
+        val pages = current.pages.map { page ->
+            if (page.cells.none { it is HomeItem.Widget && it.appWidgetId == appWidgetId }) page
+            else {
+                removed = true
+                page.copy(cells = page.cells.map { item ->
+                    if (item is HomeItem.Widget && item.appWidgetId == appWidgetId) null else item
+                })
+            }
+        }
+        if (removed) persist(WorkspaceState(pages, current.cols, current.rows))
+        return removed
+    }
 
     private fun persist(next: WorkspaceState) {
         mutableState.value = next

@@ -1,6 +1,7 @@
 package com.zupp.gestures.ui.home
 
 import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
@@ -30,9 +31,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -50,12 +53,14 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
@@ -65,6 +70,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.zupp.gestures.core.model.GestureId
 import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.data.HomeItem
@@ -73,6 +79,7 @@ import com.zupp.gestures.data.WORKSPACE_CELLS
 import com.zupp.gestures.data.WORKSPACE_COLS
 import com.zupp.gestures.data.WORKSPACE_ROWS
 import com.zupp.gestures.ui.theme.ZuppColors
+import com.zupp.gestures.widget.WidgetHostRepository
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -99,6 +106,8 @@ fun Workspace(
     themedIcons: Boolean,
     hapticsEnabled: Boolean,
     pageIndex: Int,
+    gridCols: Int,
+    gridRows: Int,
     onPageIndexChange: (Int) -> Unit,
     onOpenApp: (AppInfo) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
@@ -108,6 +117,7 @@ fun Workspace(
     onPaneDragEnd: (Float, Float) -> Unit,
     onWorkspaceChange: (List<HomePage>) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
+    onRemoveWidget: (HomeItem.Widget) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val dragState = remember { mutableStateOf<DragState?>(null) }
@@ -129,7 +139,7 @@ fun Workspace(
         val targetIndex: Int = if (overRemove) {
             -1
         } else {
-            (0 until WORKSPACE_CELLS).firstOrNull { idx ->
+            (0 until (gridCols * gridRows)).firstOrNull { idx ->
                 idx != srcIndex && (cellBounds["${page.id}#$idx"]?.contains(pointer) == true)
             } ?: return
         }
@@ -191,83 +201,88 @@ fun Workspace(
                 val cells = page.cells
                 val drag = dragState.value
                 val hovered = if (drag != null && drag.pageId == page.id) {
-                    (0 until WORKSPACE_CELLS).firstOrNull { idx ->
+                    (0 until (gridCols * gridRows)).firstOrNull { idx ->
                         idx != drag.sourceIndex && cellBounds["${page.id}#$idx"]?.contains(drag.pointer) == true
                     }
                 } else {
                     null
                 }
-                Column(
+                val occupied = remember(cells, gridCols, gridRows) { page.widgetOccupiedCells(gridCols, gridRows) }
+                BoxWithConstraints(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(horizontal = 16.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
-                    repeat(WORKSPACE_ROWS) { row ->
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        ) {
-                            repeat(WORKSPACE_COLS) { col ->
-                                val index = row * WORKSPACE_COLS + col
-                                val item = cells.getOrNull(index)
-                                val key = "${page.id}#$index"
-                                Box(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .fillMaxHeight()
-                                        .onGloballyPositioned { coords ->
-                                            val r = coords.boundsInRoot()
-                                            if (cellBounds[key] != r) cellBounds[key] = r
-                                        }
-                                        .then(
-                                            if (hovered == index) {
-                                                Modifier
-                                                    .clip(RoundedCornerShape(22.dp))
-                                                    .background(ZuppColors.Accent.copy(alpha = 0.10f))
-                                                    .border(1.dp, ZuppColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                                            } else {
-                                                Modifier
-                                            }
-                                        ),
-                                    contentAlignment = Alignment.Center,
-                                ) {
-                                    if (item != null) {
-                                        WorkspaceCell(
-                                            item = item,
-                                            page = page,
-                                            index = index,
-                                            appsByKey = appsByKey,
-                                            badges = badges,
-                                            showBadges = showBadges,
-                                            themedIcons = themedIcons,
-                                            hapticsEnabled = hapticsEnabled,
-                                            onOpenApp = onOpenApp,
-                                            onLongPressApp = onLongPressApp,
-                                            onIconSwipe = onIconSwipe,
-                                            onFolderSwipe = onFolderSwipe,
-                                            onPaneDrag = onPaneDrag,
-                                            onPaneDragEnd = onPaneDragEnd,
-                                            onOpenFolder = onOpenFolder,
-                                            onDragStart = { pos ->
-                                                dragState.value = DragState(item, page.id, index, pos)
-                                            },
-                                            onDragMove = { pos ->
-                                                val cur = dragState.value
-                                                if (cur != null && cur.pageId == page.id && cur.sourceIndex == index) {
-                                                    dragState.value = cur.copy(pointer = pos)
-                                                }
-                                            },
-                                            onDragEnd = {
-                                                val finished = dragState.value
-                                                dragState.value = null
-                                                if (finished != null) applyDrop(finished)
-                                            },
-                                            onDragCancel = { dragState.value = null },
-                                        )
+                    val gap = 4.dp
+                    val cellW = (maxWidth - gap * (gridCols - 1)) / gridCols
+                    val cellH = (maxHeight - gap * (gridRows - 1)) / gridRows
+                    for (row in 0 until gridRows) {
+                        for (col in 0 until gridCols) {
+                            val index = row * gridCols + col
+                            val anchor = occupied[index]
+                            if (anchor != null && anchor != index) continue
+                            val item = cells.getOrNull(index)
+                            val spanX = (item as? HomeItem.Widget)?.spanXClamped ?: 1
+                            val spanY = (item as? HomeItem.Widget)?.spanYClamped ?: 1
+                            val w = cellW * spanX + gap * (spanX - 1)
+                            val h = cellH * spanY + gap * (spanY - 1)
+                            val x = cellW * col + gap * col
+                            val y = cellH * row + gap * row
+                            val key = "${page.id}#$index"
+                            Box(
+                                modifier = Modifier
+                                    .offset(x, y)
+                                    .size(w, h)
+                                    .onGloballyPositioned { coords ->
+                                        val r = coords.boundsInRoot()
+                                        if (cellBounds[key] != r) cellBounds[key] = r
                                     }
+                                    .then(
+                                        if (hovered == index) {
+                                            Modifier
+                                                .clip(RoundedCornerShape(22.dp))
+                                                .background(ZuppColors.Accent.copy(alpha = 0.10f))
+                                                .border(1.dp, ZuppColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                if (item != null) {
+                                    WorkspaceCell(
+                                        item = item,
+                                        page = page,
+                                        index = index,
+                                        appsByKey = appsByKey,
+                                        badges = badges,
+                                        showBadges = showBadges,
+                                        themedIcons = themedIcons,
+                                        hapticsEnabled = hapticsEnabled,
+                                        onOpenApp = onOpenApp,
+                                        onLongPressApp = onLongPressApp,
+                                        onIconSwipe = onIconSwipe,
+                                        onFolderSwipe = onFolderSwipe,
+                                        onPaneDrag = onPaneDrag,
+                                        onPaneDragEnd = onPaneDragEnd,
+                                        onOpenFolder = onOpenFolder,
+                                        onRemoveWidget = onRemoveWidget,
+                                        onDragStart = { pos ->
+                                            dragState.value = DragState(item, page.id, index, pos)
+                                        },
+                                        onDragMove = { pos ->
+                                            val cur = dragState.value
+                                            if (cur != null && cur.pageId == page.id && cur.sourceIndex == index) {
+                                                dragState.value = cur.copy(pointer = pos)
+                                            }
+                                        },
+                                        onDragEnd = {
+                                            val finished = dragState.value
+                                            dragState.value = null
+                                            if (finished != null) applyDrop(finished)
+                                        },
+                                        onDragCancel = { dragState.value = null },
+                                    )
                                 }
                             }
                         }
@@ -349,6 +364,7 @@ private fun WorkspaceCell(
     onPaneDrag: (Float) -> Unit,
     onPaneDragEnd: (Float, Float) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
+    onRemoveWidget: (HomeItem.Widget) -> Unit,
     onDragStart: (Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
@@ -450,6 +466,101 @@ private fun WorkspaceCell(
                 )
             }
         }
+        is HomeItem.Widget -> {
+            WidgetCell(item = item, onRemove = { onRemoveWidget(item) })
+        }
+    }
+}
+
+@Composable
+private fun WidgetCell(
+    item: HomeItem.Widget,
+    onRemove: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val host = remember(context) { WidgetHostRepository.get(context) }
+    val density = LocalDensity.current
+    var confirmRemove by remember { mutableStateOf(false) }
+    var lastWidth by remember(item.appWidgetId) { mutableStateOf(0) }
+    var lastHeight by remember(item.appWidgetId) { mutableStateOf(0) }
+    val info = remember(item.appWidgetId) { host.providerInfo(item.appWidgetId) }
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .clip(RoundedCornerShape(20.dp))
+            .background(ZuppColors.Panel)
+            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(20.dp))
+            .onGloballyPositioned { coords ->
+                val w = with(density) { coords.size.width.toDp().value.roundToInt() }
+                val h = with(density) { coords.size.height.toDp().value.roundToInt() }
+                if (w > 0 && h > 0 && (w != lastWidth || h != lastHeight)) {
+                    lastWidth = w
+                    lastHeight = h
+                    host.updateSize(item.appWidgetId, w, h)
+                }
+            }
+            .pointerInput(item.itemId) {
+                val holdMs = 700L
+                awaitPointerEventScope {
+                    var downTime = 0L
+                    var start = Offset.Zero
+                    var fired = false
+                    while (true) {
+                        val event = awaitPointerEvent(PointerEventPass.Initial)
+                        val change = event.changes.firstOrNull() ?: continue
+                        if (change.pressed && downTime == 0L) {
+                            downTime = change.uptimeMillis
+                            start = change.position
+                            fired = false
+                        } else if (change.pressed && !fired) {
+                            if (change.uptimeMillis - downTime >= holdMs &&
+                                (change.position - start).getDistance() < 24.dp.toPx()
+                            ) {
+                                fired = true
+                                confirmRemove = true
+                            }
+                        } else if (!change.pressed) {
+                            downTime = 0L
+                        }
+                    }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        if (info == null) {
+            Text(
+                text = "Widget unavailable · hold to remove",
+                style = MaterialTheme.typography.bodySmall,
+                color = ZuppColors.Muted,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(12.dp),
+            )
+        } else {
+            AndroidView(
+                factory = { host.createView(item.appWidgetId, info) },
+                modifier = Modifier.fillMaxSize(),
+            )
+        }
+    }
+    if (confirmRemove) {
+        AlertDialog(
+            onDismissRequest = { confirmRemove = false },
+            containerColor = ZuppColors.Panel,
+            titleContentColor = ZuppColors.Text,
+            textContentColor = ZuppColors.Muted,
+            title = { Text("Remove widget?") },
+            text = { Text("Removes this widget from the pane.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmRemove = false
+                    onRemove()
+                }) { Text("Remove", color = ZuppColors.Danger) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmRemove = false }) { Text("Cancel", color = ZuppColors.Muted) }
+            },
+        )
     }
 }
 
@@ -505,6 +616,13 @@ private fun DragPreview(
                     modifier = Modifier.width(72.dp),
                 )
             }
+        }
+        is HomeItem.Widget -> {
+            Text(
+                text = "Widget",
+                style = MaterialTheme.typography.labelMedium,
+                color = ZuppColors.Text,
+            )
         }
     }
 }
@@ -755,10 +873,12 @@ private fun Modifier.workspaceTileGestures(
                             feedback(HapticFeedbackConstants.LONG_PRESS)
                             continue
                         }
-                        event.changes.forEach { it.consume() }
                         val change = event.changes.firstOrNull { it.id == down.id }
                             ?: event.changes.firstOrNull()
                         if (change == null) break
+                        // Another layer (home gesture layer) claimed this gesture (e.g. two-finger).
+                        if (change.isConsumed) break
+                        event.changes.forEach { it.consume() }
                         val delta = change.position - down.position
                         val distance = delta.getDistance()
                         // Root coordinates for pane drags: the tile is inside the translated strip,

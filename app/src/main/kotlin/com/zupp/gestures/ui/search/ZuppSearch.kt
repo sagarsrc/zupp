@@ -26,12 +26,8 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.Home
-import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,7 +46,6 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -68,34 +63,6 @@ import com.zupp.gestures.ui.components.ZuppBackground
 import com.zupp.gestures.ui.components.ZuppDivider
 import com.zupp.gestures.ui.theme.ZuppColors
 
-/** A non-app launcher entry (Zupp settings, change launcher, Android settings, app info). */
-private data class SpecialEntry(
-    val key: String,
-    val title: String,
-    val subtitle: String,
-    val keywords: String,
-    val icon: ImageVector,
-    val action: () -> Unit,
-)
-
-private sealed interface SearchItem {
-    val key: String
-
-    data class Special(
-        val entryKey: String,
-        val title: String,
-        val subtitle: String,
-        val icon: ImageVector,
-        val action: () -> Unit,
-    ) : SearchItem {
-        override val key: String get() = "special:$entryKey"
-    }
-
-    data class App(val app: AppInfo) : SearchItem {
-        override val key: String get() = "app:${app.key}"
-    }
-}
-
 @Composable
 fun ZuppSearch(
     apps: List<AppInfo>,
@@ -105,10 +72,6 @@ fun ZuppSearch(
     themedIcons: Boolean,
     onOpenApp: (AppInfo) -> Unit,
     onDismiss: () -> Unit,
-    onOpenSettings: () -> Unit,
-    onChangeHomeApp: () -> Unit,
-    onOpenSystemSettings: () -> Unit,
-    onOpenAppInfo: () -> Unit,
     onWebSearch: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -118,55 +81,12 @@ fun ZuppSearch(
     val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
 
-    val specials = remember(onOpenSettings, onChangeHomeApp, onOpenSystemSettings, onOpenAppInfo) {
-        listOf(
-            SpecialEntry(
-                key = "zupp-settings",
-                title = "Zupp settings",
-                subtitle = "Gestures, dock and setup",
-                keywords = "zupp settings preferences configure gestures dock",
-                icon = Icons.Rounded.Settings,
-                action = onOpenSettings,
-            ),
-            SpecialEntry(
-                key = "home-app",
-                title = "Change home app",
-                subtitle = "Switch back to another launcher",
-                keywords = "home app launcher default change switch pixel launcher",
-                icon = Icons.Rounded.Home,
-                action = onChangeHomeApp,
-            ),
-            SpecialEntry(
-                key = "android-settings",
-                title = "Android settings",
-                subtitle = "System settings",
-                keywords = "android system settings device",
-                icon = Icons.Rounded.Tune,
-                action = onOpenSystemSettings,
-            ),
-            SpecialEntry(
-                key = "app-info",
-                title = "Zupp app info",
-                subtitle = "Permissions, storage, uninstall",
-                keywords = "zupp app info about uninstall permissions",
-                icon = Icons.Rounded.Info,
-                action = onOpenAppInfo,
-            ),
-        )
-    }
-
     val quickApps = remember(apps, recents) {
         if (recents.isNotEmpty()) recents.take(8) else apps.take(6)
     }
-    val matchedSpecials = remember(query, specials) { rankedSpecials(specials, query) }
     val matchedApps = remember(apps, query) { rankedApps(apps, query) }
     val openFirst: () -> Unit = {
-        if (query.isNotEmpty()) {
-            when {
-                matchedSpecials.isNotEmpty() -> matchedSpecials.first().action()
-                matchedApps.isNotEmpty() -> onOpenApp(matchedApps.first())
-            }
-        }
+        if (query.isNotEmpty() && matchedApps.isNotEmpty()) onOpenApp(matchedApps.first())
     }
 
     BackHandler(onBack = onDismiss)
@@ -210,7 +130,7 @@ fun ZuppSearch(
                         .weight(1f)
                         .padding(end = 12.dp)
                         .focusRequester(focusRequester)
-                        .semantics { contentDescription = "Search apps and Zupp settings" },
+                        .semantics { contentDescription = "Search apps" },
                     singleLine = true,
                     textStyle = style.copy(color = ZuppColors.Text),
                     cursorBrush = SolidColor(ZuppColors.Accent),
@@ -220,7 +140,7 @@ fun ZuppSearch(
                         Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), Alignment.CenterStart) {
                             if (input.isEmpty()) {
                                 Text(
-                                    "Search apps and settings…",
+                                    "Search apps…",
                                     modifier = Modifier.clearAndSetSemantics {},
                                     style = style,
                                     color = ZuppColors.Muted,
@@ -240,17 +160,8 @@ fun ZuppSearch(
                 contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
             ) {
                 if (query.isEmpty()) {
-                    item { SectionLabel("Zupp & system", Modifier.padding(horizontal = 16.dp)) }
-                    items(specials, key = { "special:${it.key}" }) { entry ->
-                        SpecialRow(entry.key, entry.title, entry.subtitle, entry.icon, entry.action)
-                    }
                     if (quickApps.isNotEmpty()) {
-                        item {
-                            SectionLabel(
-                                "Quick launch",
-                                Modifier.padding(start = 16.dp, end = 16.dp, top = 10.dp),
-                            )
-                        }
+                        item { SectionLabel("Quick launch", Modifier.padding(horizontal = 16.dp)) }
                         items(quickApps, key = { "app:${it.key}" }) { app ->
                             AppRow(
                                 app = app,
@@ -264,15 +175,12 @@ fun ZuppSearch(
                         item {
                             EmptyState(
                                 title = "No apps available",
-                                body = "Apps and Zupp settings will appear here.",
+                                body = "Launchable apps will appear here.",
                                 icon = Icons.Rounded.Search,
                             )
                         }
                     }
                 } else {
-                    items(matchedSpecials, key = { "special:${it.key}" }) { entry ->
-                        SpecialRow(entry.key, entry.title, entry.subtitle, entry.icon, entry.action)
-                    }
                     items(matchedApps, key = { "app:${it.key}" }) { app ->
                         AppRow(
                             app = app,
@@ -282,7 +190,7 @@ fun ZuppSearch(
                             onClick = { onOpenApp(app) },
                         )
                     }
-                    if (matchedSpecials.isEmpty() && matchedApps.isEmpty()) {
+                    if (matchedApps.isEmpty()) {
                         item {
                             EmptyState(
                                 title = "No matches",
@@ -300,24 +208,6 @@ fun ZuppSearch(
     }
 }
 
-private fun rankedSpecials(specials: List<SpecialEntry>, query: String): List<SearchItem.Special> {
-    if (query.isEmpty()) return emptyList()
-    return specials
-        .mapNotNull { entry ->
-            val titleIndex = entry.title.indexOf(query, ignoreCase = true)
-            val keywordHit = entry.keywords.contains(query, ignoreCase = true)
-            val rank = when {
-                titleIndex == 0 -> 0
-                titleIndex > 0 -> 1
-                keywordHit -> 2
-                else -> return@mapNotNull null
-            }
-            rank to SearchItem.Special(entry.key, entry.title, entry.subtitle, entry.icon, entry.action)
-        }
-        .sortedBy { it.first }
-        .map { it.second }
-}
-
 private fun rankedApps(apps: List<AppInfo>, query: String): List<AppInfo> {
     if (query.isEmpty()) return emptyList()
     val prefixes = mutableListOf<AppInfo>()
@@ -332,52 +222,6 @@ private fun rankedApps(apps: List<AppInfo>, query: String): List<AppInfo> {
         }
     }
     return prefixes + substrings + packages
-}
-
-@Composable
-private fun SpecialRow(
-    entryKey: String,
-    title: String,
-    subtitle: String,
-    icon: ImageVector,
-    action: () -> Unit,
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = action)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Box(
-            modifier = Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(ZuppColors.PanelHi),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = ZuppColors.Accent,
-                modifier = Modifier.size(22.dp),
-            )
-        }
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                color = ZuppColors.Text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            Text(
-                text = subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = ZuppColors.Muted,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
 }
 
 @Composable

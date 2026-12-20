@@ -1,6 +1,7 @@
 package com.zupp.gestures.ui.drawer
 
 import android.view.HapticFeedbackConstants
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -33,6 +34,9 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Close
@@ -60,13 +64,17 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -79,6 +87,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -88,6 +97,7 @@ import com.zupp.gestures.core.model.GestureId
 import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.data.AppRanking
 import com.zupp.gestures.data.AppUsage
+import com.zupp.gestures.data.fuzzyMatchScore
 import com.zupp.gestures.ui.components.EmptyState
 import com.zupp.gestures.ui.components.SectionLabel
 import com.zupp.gestures.ui.components.ZuppDivider
@@ -170,7 +180,7 @@ fun AppDrawer(
     themedIcons: Boolean,
     onOpenApp: (AppInfo) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
-    onSearch: () -> Unit,
+    startSearch: Boolean = false,
     onOpenSettings: () -> Unit,
     onPaneDrag: (Float) -> Unit,
     onPaneDragEnd: (Float, Float) -> Unit,
@@ -178,6 +188,24 @@ fun AppDrawer(
 ) {
     val snapshot = apps.toList()
     val index = remember(snapshot) { buildIndex(snapshot) }
+    var searchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    val trimmedQuery = searchQuery.trim()
+    val searching = searchActive && trimmedQuery.isNotEmpty()
+    val matchedApps = remember(snapshot, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) {
+            emptyList()
+        } else {
+            snapshot.mapNotNull { app ->
+                val score = fuzzyMatchScore(trimmedQuery, displayLabel(app))
+                    ?: fuzzyMatchScore(trimmedQuery, app.packageName)
+                score?.let { app to it }
+            }.sortedWith(compareBy({ it.second }, { displayLabel(it.first).lowercase() }))
+                .map { it.first }
+        }
+    }
     // Mixed LRU + most-used ranking, recomputed when usage changes and when the drawer opens.
     // Always a full row of 4: unused slots are filled with dock apps, then the start of the A–Z list.
     val topApps = remember(snapshot, usage, isCurrentPane, fallbackKeys) {
@@ -221,6 +249,38 @@ fun AppDrawer(
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val view = LocalView.current
+    LaunchedEffect(isCurrentPane, startSearch) {
+        if (isCurrentPane && startSearch) searchActive = true
+    }
+    LaunchedEffect(isCurrentPane) {
+        if (!isCurrentPane) {
+            searchActive = false
+            searchQuery = ""
+        }
+    }
+    LaunchedEffect(searchActive) {
+        if (searchActive) {
+            try {
+                searchFocus.requestFocus()
+                keyboard?.show()
+            } catch (_: RuntimeException) {
+                // Keyboard may be unavailable; search still works.
+            }
+        } else {
+            searchQuery = ""
+            try {
+                keyboard?.hide()
+            } catch (_: RuntimeException) {
+                // Best-effort dismissal.
+            }
+        }
+    }
+    LaunchedEffect(searching) {
+        if (isCurrentPane) gridState.scrollToItem(0)
+    }
+    BackHandler(enabled = isCurrentPane && searchActive) {
+        searchActive = false
+    }
     // Letter currently at the top of the grid (for the scroll hint while browsing).
     val currentLetter by remember(index, displayLetterAtItem, gridState) {
         derivedStateOf {
@@ -247,14 +307,13 @@ fun AppDrawer(
     val dragLatest by rememberUpdatedState(onPaneDrag)
     val dragEndLatest by rememberUpdatedState(onPaneDragEnd)
     val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
-
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
             .onGloballyPositioned { coord -> coordsRef[0] = coord }
-            // Forward live horizontal drags to the strip; vertical drags bail immediately so
-            // the A–Z grid scrolls normally. Never dismisses locally — the host snaps the strip.
+            // Forward live horizontal drags to the pane strip; vertical drags bail so the
+            // A–Z grid scrolls normally.
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -263,15 +322,11 @@ fun AppDrawer(
                     var anchorDx = 0f
                     var lastRel = 0f
                     var ended = false
-                    // Root (screen) coordinates: the handler lives inside the translated strip, so
-                    // local pointer positions move with the strip (feedback loop -> flicker).
                     val downRoot = coordsRef[0]?.localToRoot(down.position)
                     val downRootX = downRoot?.x ?: down.position.x
                     val downRootY = downRoot?.y ?: down.position.y
                     try {
                         while (true) {
-                            // Once horizontal tracking starts, consume in the Initial pass so the
-                            // LazyVerticalGrid underneath never receives drag frames.
                             val event = awaitPointerEvent(
                                 if (tracking) PointerEventPass.Initial else PointerEventPass.Main,
                             )
@@ -282,9 +337,9 @@ fun AppDrawer(
                             if (!tracking) {
                                 if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
                                     tracking = true
-                                    anchorDx = dx // relative movement starts at zero (no jump)
+                                    anchorDx = dx
                                 } else if (abs(dy) > slop) {
-                                    break // vertical drag: leave it to the grid
+                                    break // vertical drag: leave it to the grid / pull-down search
                                 }
                             }
                             if (tracking) {
@@ -305,10 +360,49 @@ fun AppDrawer(
                         if (tracking && !ended) dragEndLatest(lastRel, 0f)
                     }
                 }
+            }
+            // Swipe down at the top of the drawer opens the inline search (same gesture as
+            // swipe down on the Groups pane).
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val startedAtTop = gridState.firstVisibleItemIndex == 0 &&
+                        gridState.firstVisibleItemScrollOffset == 0
+                    val slop = viewConfiguration.touchSlop
+                    val trigger = 56.dp.toPx()
+                    var tracking = false
+                    var aborted = !startedAtTop
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id }
+                        if (change != null) {
+                            // A child (alphabet rail / grid) claimed the gesture: not a pull-down.
+                            if (change.isConsumed) {
+                                tracking = false
+                                aborted = true
+                            }
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (!tracking && !aborted) {
+                                if (abs(dy) > slop && abs(dy) > abs(dx) * 1.2f && dy > 0f) {
+                                    tracking = true
+                                } else if (abs(dx) > slop || (abs(dy) > slop && dy < 0f)) {
+                                    aborted = true
+                                }
+                            }
+                            if (!change.pressed) {
+                                if (!aborted && tracking && dy >= trigger) searchActive = true
+                                tracking = false
+                                aborted = true
+                            }
+                        }
+                        if (event.changes.none { it.pressed }) break
+                    }
+                }
             },
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp, bottom = 12.dp)) {
-                // Search pill and gear share one row: same 20dp gutter, vertically centred.
+                // Search pill / inline search field and gear share one row: 20dp gutter.
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -316,11 +410,111 @@ fun AppDrawer(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    SearchPill(onSearch = onSearch, modifier = Modifier.weight(1f))
-                    PaneGear(onClick = onOpenSettings)
+                    if (searchActive) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(ZuppColors.Panel)
+                                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(24.dp))
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Search,
+                                contentDescription = null,
+                                tint = ZuppColors.Muted,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Box(Modifier.weight(1f)) {
+                                if (searchQuery.isEmpty()) {
+                                    Text(
+                                        text = "Search apps",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = ZuppColors.Muted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                BasicTextField(
+                                    value = searchQuery,
+                                    onValueChange = { searchQuery = it },
+                                    modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = ZuppColors.Text),
+                                    cursorBrush = SolidColor(ZuppColors.Accent),
+                                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                                    keyboardActions = KeyboardActions(onSearch = {
+                                        try {
+                                            keyboard?.hide()
+                                        } catch (_: RuntimeException) {
+                                            // Best-effort dismissal.
+                                        }
+                                    }),
+                                    decorationBox = { field ->
+                                        Box(Modifier.fillMaxWidth(), Alignment.CenterStart) { field() }
+                                    },
+                                )
+                            }
+                        }
+                        IconButton(onClick = { searchActive = false }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close search",
+                                tint = ZuppColors.Text,
+                            )
+                        }
+                    } else {
+                        SearchPill(
+                            onSearch = { searchActive = true },
+                            modifier = Modifier.weight(1f),
+                        )
+                        PaneGear(onClick = onOpenSettings)
+                    }
                 }
 
-                if (index.items.isEmpty()) {
+                if (searching) {
+                    if (matchedApps.isEmpty()) {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            EmptyState(
+                                title = "No apps match “$trimmedQuery”",
+                                body = "Try a different app name.",
+                                icon = Icons.Rounded.Search,
+                            )
+                        }
+                    } else {
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Fixed(4),
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(
+                                start = 12.dp,
+                                end = 12.dp,
+                                top = 2.dp,
+                                bottom = 24.dp,
+                            ),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                        ) {
+                            items(
+                                items = matchedApps,
+                                key = { app -> "search:${app.key}" },
+                            ) { app ->
+                                DrawerAppCell(
+                                    app = app,
+                                    showBadge = showBadges && (badgeMap[app.packageName] ?: 0) > 0,
+                                    themedIcons = themedIcons,
+                                    onOpenApp = onOpenApp,
+                                    onLongPressApp = onLongPressApp,
+                                )
+                            }
+                        }
+                    }
+                } else if (index.items.isEmpty()) {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
@@ -339,7 +533,7 @@ fun AppDrawer(
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
                                 start = 12.dp,
-                                end = 34.dp,
+                                end = 54.dp,
                                 top = 2.dp,
                                 bottom = 24.dp,
                             ),
@@ -407,7 +601,9 @@ fun AppDrawer(
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
                                     .fillMaxHeight()
-                                    .padding(vertical = 8.dp),
+                                    .padding(vertical = 8.dp)
+                                    // Keep the system back-gesture edge clear of the rail.
+                                    .padding(end = 16.dp),
                             )
                         }
 
@@ -418,7 +614,7 @@ fun AppDrawer(
                                 letter = hint,
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
-                                    .padding(end = 52.dp),
+                                    .padding(end = 64.dp),
                             )
                         }
                     }
@@ -633,7 +829,7 @@ private fun AlphabetRail(
     }
     Box(
         modifier = modifier
-            .width(40.dp)
+            .width(32.dp)
             .semantics {
                 contentDescription = "Alphabet index"
                 role = Role.Button
@@ -644,36 +840,63 @@ private fun AlphabetRail(
             }
             .pointerInput(letters) {
                 awaitEachGesture {
-                    val down = awaitFirstDown()
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val slop = viewConfiguration.touchSlop
                     fun pick(y: Float): String {
                         val height = size.height.coerceAtLeast(1)
                         val index = ((y / height) * letters.size).toInt().coerceIn(0, letters.size - 1)
                         return letters[index]
                     }
-                    var current = pick(down.position.y)
-                    setActive(current)
-                    jump(current)
-                    try {
-                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                    } catch (_: RuntimeException) {
+                    fun tick() {
+                        try {
+                            view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                        } catch (_: RuntimeException) {
+                        }
                     }
-                    down.consume()
+                    var scrubbing = false
+                    var current = ""
+                    fun enter(y: Float) {
+                        val letter = pick(y)
+                        if (letter != current) {
+                            current = letter
+                            setActive(letter)
+                            jump(letter)
+                            tick()
+                        }
+                        scrubbing = true
+                    }
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
-                            val change = event.changes.firstOrNull { it.id == down.id }
-                            if (change == null || !change.pressed) break
-                            val next = pick(change.position.y)
-                            if (next != current) {
-                                current = next
-                                setActive(next)
-                                jump(next)
-                                try {
-                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
-                                } catch (_: RuntimeException) {
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (!scrubbing) {
+                                // Horizontal swipes (e.g. the system back gesture from the right
+                                // edge) must never scrub the rail.
+                                if (kotlin.math.abs(dx) > slop &&
+                                    kotlin.math.abs(dx) > kotlin.math.abs(dy)
+                                ) {
+                                    break
                                 }
+                                if (kotlin.math.abs(dy) > slop) enter(change.position.y)
+                            } else if (kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f &&
+                                kotlin.math.abs(dx) > slop * 2
+                            ) {
+                                break
+                            } else if (change.pressed) {
+                                enter(change.position.y)
                             }
-                            change.consume()
+                            if (scrubbing) {
+                                change.consume()
+                            }
+                            if (!change.pressed) {
+                                if (!scrubbing) {
+                                    // Tap on a letter: jump on release, not on touch-down.
+                                    enter(change.position.y)
+                                }
+                                break
+                            }
                         }
                     } finally {
                         setActive(null)

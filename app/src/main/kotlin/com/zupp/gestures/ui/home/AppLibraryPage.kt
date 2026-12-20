@@ -37,11 +37,15 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -61,11 +65,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.center
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -73,12 +80,14 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -88,6 +97,7 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.zIndex
 import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.data.StockLayouts
+import com.zupp.gestures.data.fuzzyMatchScore
 import com.zupp.gestures.ui.components.GlassCard
 import com.zupp.gestures.ui.theme.ZuppColors
 import kotlin.math.abs
@@ -115,6 +125,9 @@ fun AppLibraryPage(
     groupOrder: List<String>,
     hiddenSections: Set<String>,
     isCurrentPane: Boolean,
+    searchRequest: Int = 0,
+    onEditModeChange: (Boolean) -> Unit = {},
+    onSearchActiveChange: (Boolean) -> Unit = {},
     themedIcons: Boolean,
     onOpenApp: (AppInfo) -> Unit,
     onSetSection: (String, String?) -> Unit,
@@ -142,12 +155,46 @@ fun AppLibraryPage(
     var openGroupName by remember { mutableStateOf<String?>(null) }
     var openGroupEdit by remember { mutableStateOf(false) }
     var editMode by remember { mutableStateOf(false) }
+    var searchActive by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
+    val searchFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
     var showAddSection by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
     var removeCandidate by remember { mutableStateOf<StockLayouts.AppGroup?>(null) }
 
-    // System back in edit mode exits edit mode instead of leaving the launcher.
-    BackHandler(enabled = editMode && openGroupName == null) {
+    LaunchedEffect(editMode) { onEditModeChange(editMode) }
+    LaunchedEffect(searchActive) { onSearchActiveChange(searchActive) }
+    // Swipe down on the Groups pane opens group search (fuzzy over folder names and their apps).
+    LaunchedEffect(searchRequest) {
+        if (searchRequest > 0) {
+            editMode = false
+            searchActive = true
+        }
+    }
+    LaunchedEffect(searchActive) {
+        if (searchActive) {
+            try {
+                searchFocus.requestFocus()
+                keyboard?.show()
+            } catch (_: RuntimeException) {
+                // Keyboard may be unavailable; search still works.
+            }
+        } else {
+            searchQuery = ""
+            try {
+                keyboard?.hide()
+            } catch (_: RuntimeException) {
+                // Best-effort dismissal.
+            }
+        }
+    }
+
+    // System back closes the search first, then exits edit mode instead of leaving the launcher.
+    BackHandler(enabled = searchActive && openGroupName == null) {
+        searchActive = false
+    }
+    BackHandler(enabled = !searchActive && editMode && openGroupName == null) {
         editMode = false
     }
 
@@ -163,11 +210,42 @@ fun AppLibraryPage(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Leaving the Groups pane exits edit mode and closes the modal.
+    // Leaving the Groups pane exits edit mode and closes the modal / search.
     LaunchedEffect(isCurrentPane) {
         if (!isCurrentPane) {
             editMode = false
             openGroupName = null
+            searchActive = false
+        }
+    }
+
+    val trimmedQuery = searchQuery.trim()
+    val searching = searchActive && trimmedQuery.isNotEmpty()
+    val matchedGroups = remember(groups, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) {
+            emptyList()
+        } else {
+            groups.mapNotNull { group ->
+                val nameScore = fuzzyMatchScore(trimmedQuery, group.name)
+                val appScore = group.apps
+                    .mapNotNull { fuzzyMatchScore(trimmedQuery, it.label) }
+                    .minOrNull()
+                val score = listOfNotNull(nameScore, appScore).minOrNull() ?: return@mapNotNull null
+                group to score
+            }.sortedBy { it.second }
+        }
+    }
+    val matchedApps = remember(groups, trimmedQuery) {
+        if (trimmedQuery.isEmpty()) {
+            emptyList()
+        } else {
+            groups.flatMap { group ->
+                group.apps.mapNotNull { app ->
+                    val score = fuzzyMatchScore(trimmedQuery, app.label)
+                        ?: fuzzyMatchScore(trimmedQuery, app.packageName)
+                    score?.let { Triple(app, group.name, it) }
+                }
+            }.sortedWith(compareBy({ it.third }, { it.first.label.lowercase() }))
         }
     }
 
@@ -291,37 +369,229 @@ fun AppLibraryPage(
             PaneGear(onClick = onOpenSettings)
         }
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
+        if (searchActive) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 12.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(ZuppColors.Panel)
+                        .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(24.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Search,
+                        contentDescription = null,
+                        tint = ZuppColors.Muted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Box(Modifier.weight(1f)) {
+                        if (searchQuery.isEmpty()) {
+                            Text(
+                                text = "Search groups and apps",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = ZuppColors.Muted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        BasicTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth().focusRequester(searchFocus),
+                            singleLine = true,
+                            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ZuppColors.Text),
+                            cursorBrush = SolidColor(ZuppColors.Accent),
+                            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                            keyboardActions = KeyboardActions(onSearch = {
+                                try {
+                                    keyboard?.hide()
+                                } catch (_: RuntimeException) {
+                                    // Best-effort dismissal.
+                                }
+                            }),
+                            decorationBox = { field ->
+                                Box(Modifier.fillMaxWidth(), Alignment.CenterStart) { field() }
+                            },
+                        )
+                    }
+                }
+                IconButton(onClick = { searchActive = false }) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Close group search",
+                        tint = ZuppColors.Text,
+                    )
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (editMode) {
+                    SmallChip(text = "Done", primary = true, onClick = { editMode = false })
+                    SmallChip(text = "＋ Section", onClick = { showAddSection = true })
+                    SmallChip(text = "Reset folders", onClick = { showResetConfirm = true })
+                } else {
+                    SmallChip(text = "Edit", onClick = {
+                        haptic(HapticFeedbackConstants.LONG_PRESS)
+                        editMode = true
+                    })
+                }
+            }
             if (editMode) {
-                SmallChip(text = "Done", primary = true, onClick = { editMode = false })
-                SmallChip(text = "＋ Section", onClick = { showAddSection = true })
-                SmallChip(text = "Reset folders", onClick = { showResetConfirm = true })
-            } else {
-                SmallChip(text = "Edit", onClick = {
-                    haptic(HapticFeedbackConstants.LONG_PRESS)
-                    editMode = true
-                })
+                Text(
+                    text = "Hold & drag to reorder folders · tap × to hide or delete · tap a folder to edit its apps",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ZuppColors.Muted,
+                    modifier = Modifier.padding(bottom = 8.dp),
+                )
             }
         }
-        if (editMode) {
-            Text(
-                text = "Hold & drag to reorder folders · tap × to hide or delete · tap a folder to edit its apps",
-                style = MaterialTheme.typography.bodySmall,
-                color = ZuppColors.Muted,
-                modifier = Modifier.padding(bottom = 8.dp),
-            )
-        }
 
-        // Fixed-height 3-column grid (max 12 compact cards) so gaps keep passing touches to the
-        // gesture surface underneath on Home/Groups; overflow folders are simply omitted.
-        Column(
-            modifier = Modifier.fillMaxWidth().weight(1f),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
+        if (searching) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (matchedGroups.isEmpty() && matchedApps.isEmpty()) {
+                    Text(
+                        text = "No groups or apps match “$trimmedQuery”",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = ZuppColors.Muted,
+                        modifier = Modifier.padding(vertical = 20.dp),
+                    )
+                }
+                if (matchedGroups.isNotEmpty()) {
+                    Text(
+                        text = "Groups",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ZuppColors.Muted,
+                        modifier = Modifier.padding(top = 4.dp, start = 4.dp),
+                    )
+                    matchedGroups.forEach { (group, _) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(ZuppColors.Panel)
+                                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(18.dp))
+                                .clickable {
+                                    openGroupEdit = false
+                                    openGroupName = group.name
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                group.apps.take(3).forEach { app ->
+                                    Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp))) {
+                                        MiniAppIcon(app = app, themedIcons = themedIcons)
+                                    }
+                                }
+                                if (group.apps.isEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(24.dp)
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .background(ZuppColors.PanelHi),
+                                        contentAlignment = Alignment.Center,
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Add,
+                                            contentDescription = null,
+                                            tint = ZuppColors.Muted,
+                                            modifier = Modifier.size(12.dp),
+                                        )
+                                    }
+                                }
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = group.name,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ZuppColors.Text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = if (group.apps.size == 1) "1 app" else "${group.apps.size} apps",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ZuppColors.Muted,
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                    }
+                }
+                if (matchedApps.isNotEmpty()) {
+                    Text(
+                        text = "Apps in groups",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ZuppColors.Muted,
+                        modifier = Modifier.padding(top = 8.dp, start = 4.dp),
+                    )
+                    matchedApps.forEach { (app, groupName, _) ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(ZuppColors.Panel)
+                                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(18.dp))
+                                .clickable {
+                                    searchActive = false
+                                    onOpenApp(app)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))) {
+                                MiniAppIcon(app = app, themedIcons = themedIcons)
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    text = app.label.trim().ifEmpty { app.packageName },
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = ZuppColors.Text,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = groupName,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = ZuppColors.Muted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(20.dp))
+            }
+        } else {
+            // Fixed-height 3-column grid (max 12 compact cards) so gaps keep passing touches to the
+            // gesture surface underneath on Home/Groups; overflow folders are simply omitted.
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
             groups.chunked(3).forEachIndexed { rowIdx, rowGroups ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -404,6 +674,7 @@ fun AppLibraryPage(
                     }
                     repeat(3 - rowGroups.size) { Spacer(Modifier.weight(1f)) }
                 }
+            }
             }
         }
     }
@@ -794,6 +1065,8 @@ private fun GroupCard(
                                     consumedAtUp = true
                                     break
                                 }
+                                // The home gesture layer claimed this gesture (e.g. multi-touch).
+                                if (change.isConsumed) break
                                 if (!moved) {
                                     val d = change.position - down.position
                                     if (d.getDistance() > slop) {

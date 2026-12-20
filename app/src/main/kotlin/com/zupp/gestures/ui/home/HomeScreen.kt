@@ -17,6 +17,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.Canvas
@@ -120,6 +121,8 @@ fun HomeScreen(
     groupOrder: List<String>,
     hiddenSections: Set<String>,
     pane: Int,
+    gridCols: Int,
+    gridRows: Int,
     onPaneChange: (Int) -> Unit,
     onAddPane: () -> Unit,
     onRemovePane: (Int) -> Unit,
@@ -133,6 +136,7 @@ fun HomeScreen(
     onResetGroups: () -> Unit,
     onWorkspaceChange: (List<HomePage>) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
+    onRemoveWidget: (HomeItem.Widget) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     onLongPressEmpty: () -> Unit,
     onOpenApp: (AppInfo) -> Unit,
@@ -158,6 +162,25 @@ fun HomeScreen(
     val dragBridge = remember { PaneDragBridge() }
     // True while the strip is dragged or settling: drives gear / indicator fade.
     val motionState = remember { mutableStateOf(false) }
+    var libraryEditMode by remember { mutableStateOf(false) }
+    var librarySearchActive by remember { mutableStateOf(false) }
+    var groupsSearchRequest by remember { mutableStateOf(0) }
+    // Icon/folder up-swipes are extra bindings; when one is bound, leave upward swipes to them.
+    val extraUpSwipeBound = state.boundGestures.containsKey(GestureId.ICON_SWIPE_UP) ||
+        state.boundGestures.containsKey(GestureId.FOLDER_SWIPE)
+    // Collapse identical results when both the legacy GestureView and the pane-wide gesture
+    // layer resolve the same lift.
+    val gestureDedupe = remember { arrayOfNulls<Any>(2) }
+    val gestureDispatch: (GestureId) -> Unit = { gesture ->
+        val now = SystemClock.uptimeMillis()
+        val previous = gestureDedupe[0] as? GestureId
+        val previousAt = gestureDedupe[1] as? Long ?: 0L
+        if (previous != gesture || now - previousAt > 250L) {
+            gestureDedupe[0] = gesture
+            gestureDedupe[1] = now
+            currentGesture(gesture)
+        }
+    }
 
     // Accessibility: expose every bound home gesture as a custom action on the gesture surface.
     val gestureActions = remember(state.boundGestures) {
@@ -171,12 +194,23 @@ fun HomeScreen(
             }
     }
 
-    ZuppBackground(modifier.fillMaxSize(), solidBlack = true) {
+    ZuppBackground(
+        modifier.fillMaxSize().homeGestureLayer(
+            pane = pane,
+            drawerPane = pages.size + 1,
+            allowGroupSwipeDown = !libraryEditMode && !librarySearchActive,
+            allowSwipeUp = !extraUpSwipeBound && !libraryEditMode && !librarySearchActive,
+            hapticsEnabled = state.hapticsEnabled,
+            onGesture = gestureDispatch,
+            onGroupsSwipeDown = { groupsSearchRequest++ },
+        ),
+        solidBlack = true,
+    ) {
         // Keep the touch surface edge-to-edge. Only interactive controls intercept input.
         AndroidView(
             factory = { context ->
                 GestureView(context).apply {
-                    onGesture = { currentGesture(it) }
+                    onGesture = gestureDispatch
                     onLongPress = { currentLongPressEmpty() }
                 }
             },
@@ -186,6 +220,10 @@ fun HomeScreen(
             update = { view ->
                 view.hapticsEnabled = state.hapticsEnabled
                 view.pagingEnabled = currentPagingEnabled
+                // The pane-wide gesture layer owns multi-touch and (unless an icon/folder
+                // up-swipe is bound) SWIPE_UP on every pane.
+                view.dispatchMultiTouch = false
+                view.dispatchSwipeUp = extraUpSwipeBound
                 view.onPaneDrag = if (currentPagingEnabled) {
                     { d ->
                         dragBridge.onDragStart()
@@ -360,6 +398,9 @@ fun HomeScreen(
                                 groupOrder = groupOrder,
                                 hiddenSections = hiddenSections,
                                 isCurrentPane = pane == 0,
+                                searchRequest = groupsSearchRequest,
+                                onEditModeChange = { libraryEditMode = it },
+                                onSearchActiveChange = { librarySearchActive = it },
                                 themedIcons = state.themedIcons,
                                 onOpenApp = onOpenApp,
                                 onSetSection = onSetSection,
@@ -396,6 +437,8 @@ fun HomeScreen(
                                             themedIcons = state.themedIcons,
                                             hapticsEnabled = state.hapticsEnabled,
                                             pageIndex = pageIndex,
+                                            gridCols = gridCols,
+                                            gridRows = gridRows,
                                             onPageIndexChange = {},
                                             onOpenApp = onOpenApp,
                                             onLongPressApp = onLongPressApp,
@@ -405,6 +448,7 @@ fun HomeScreen(
                                             onPaneDragEnd = onDragEnd,
                                             onWorkspaceChange = onWorkspaceChange,
                                             onOpenFolder = onOpenFolder,
+                                            onRemoveWidget = onRemoveWidget,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                     }
@@ -418,10 +462,10 @@ fun HomeScreen(
                                 )
                             }
                         }
-                            // Last slot: App Drawer.
-                            Box(Modifier.width(widthDp).fillMaxHeight()) {
-                                drawerContent(onDrag, onDragEnd, pane == pages.size + 1)
-                            }
+                        // Last slot: App Drawer (right extreme pane, iPhone-style page strip).
+                        Box(Modifier.width(widthDp).fillMaxHeight()) {
+                            drawerContent(onDrag, onDragEnd, pane == pages.size + 1)
+                        }
                         }
                     }
                 }

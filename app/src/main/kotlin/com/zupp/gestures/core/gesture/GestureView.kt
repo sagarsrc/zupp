@@ -12,6 +12,7 @@ import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import androidx.core.graphics.withTranslation
+import com.zupp.gestures.core.model.GestureCategory
 import com.zupp.gestures.core.model.GestureId
 
 /** Forwards view-local pointer frames to a single gesture recognizer. */
@@ -26,6 +27,12 @@ class GestureView @JvmOverloads constructor(
 
     /** When true, horizontal single-finger drags drive the pane strip instead of SWIPE_LEFT/RIGHT. */
     var pagingEnabled: Boolean = false
+
+    /** When false, multi-touch results (pinch, rotation, two-finger swipes) are not dispatched. */
+    var dispatchMultiTouch: Boolean = true
+
+    /** When false, SWIPE_UP is not dispatched (the pane-wide gesture layer owns it). */
+    var dispatchSwipeUp: Boolean = true
 
     /** Live horizontal drag: total dx in px since DOWN (only while paging drag is active). */
     var onPaneDrag: ((Float) -> Unit)? = null
@@ -162,6 +169,11 @@ class GestureView @JvmOverloads constructor(
             if (swallowPagingResult && (id == GestureId.SWIPE_LEFT || id == GestureId.SWIPE_RIGHT)) {
                 return@let
             }
+            // HomeScreen's gesture layer owns multi-touch on every pane; avoid double dispatch.
+            if (!dispatchMultiTouch && id.category == GestureCategory.TWO_FINGER) {
+                return@let
+            }
+            if (!dispatchSwipeUp && id == GestureId.SWIPE_UP) return@let
             if (hapticsEnabled) {
                 try {
                     performHapticFeedback(HapticFeedbackConstants.CONTEXT_CLICK)

@@ -6,6 +6,12 @@ import org.json.JSONObject
 const val WORKSPACE_COLS = 4
 const val WORKSPACE_ROWS = 5
 const val WORKSPACE_CELLS = WORKSPACE_COLS * WORKSPACE_ROWS
+const val MAX_WORKSPACE_COLS = 5
+const val MAX_WORKSPACE_ROWS = 6
+
+/** Clamp a requested grid size to supported bounds. */
+fun normalizeGrid(cols: Int, rows: Int): Pair<Int, Int> =
+    cols.coerceIn(3, MAX_WORKSPACE_COLS) to rows.coerceIn(4, MAX_WORKSPACE_ROWS)
 
 /** A reference to a launchable activity. */
 data class AppRef(
@@ -28,6 +34,17 @@ sealed interface HomeItem {
         val name: String,
         val apps: List<AppRef>,
     ) : HomeItem
+
+    /** A home-screen widget bound through [android.appwidget.AppWidgetHost]; spans cells. */
+    data class Widget(
+        override val itemId: String,
+        val appWidgetId: Int,
+        val spanX: Int = 2,
+        val spanY: Int = 2,
+    ) : HomeItem {
+        val spanXClamped: Int get() = spanX.coerceIn(1, MAX_WORKSPACE_COLS)
+        val spanYClamped: Int get() = spanY.coerceIn(1, MAX_WORKSPACE_ROWS)
+    }
 }
 
 /** One home page; [cells] always has exactly [WORKSPACE_CELLS] entries. */
@@ -35,14 +52,47 @@ data class HomePage(
     val id: String,
     val cells: List<HomeItem?>,
 ) {
-    fun normalized(): HomePage =
-        if (cells.size == WORKSPACE_CELLS) this
-        else HomePage(id, List(WORKSPACE_CELLS) { cells.getOrNull(it) })
+    fun normalized(cellsCount: Int = WORKSPACE_CELLS): HomePage =
+        if (cells.size == cellsCount) this
+        else HomePage(id, List(cellsCount) { cells.getOrNull(it) })
+
+    /**
+     * Maps every cell covered by a [HomeItem.Widget] (including its anchor cell) to the
+     * widget's anchor cell index. Empty when the page has no widgets.
+     */
+    fun widgetOccupiedCells(cols: Int = WORKSPACE_COLS, rows: Int = WORKSPACE_ROWS): Map<Int, Int> {
+        val occupied = HashMap<Int, Int>()
+        if (cols <= 0 || rows <= 0) return occupied
+        cells.forEachIndexed { index, item ->
+            if (item is HomeItem.Widget) {
+                val row = index / cols
+                val col = index % cols
+                for (dy in 0 until item.spanYClamped) {
+                    for (dx in 0 until item.spanXClamped) {
+                        val r = row + dy
+                        val c = col + dx
+                        if (r < rows && c < cols) {
+                            occupied[r * cols + c] = index
+                        }
+                    }
+                }
+            }
+        }
+        return occupied
+    }
 }
 
-data class WorkspaceState(val pages: List<HomePage>) {
+data class WorkspaceState(
+    val pages: List<HomePage>,
+    val cols: Int = WORKSPACE_COLS,
+    val rows: Int = WORKSPACE_ROWS,
+) {
+    val cellsPerPage: Int get() = cols * rows
+
     fun normalized(): WorkspaceState {
-        val safe = pages.ifEmpty { listOf(HomePage("page-0", List(WORKSPACE_CELLS) { null })) }
+        val (safeCols, safeRows) = normalizeGrid(cols, rows)
+        val count = safeCols * safeRows
+        val safe = pages.ifEmpty { listOf(HomePage("page-0", List(count) { null })) }
         val seen = HashSet<String>()
         val unique = safe.mapIndexed { index, page ->
             val id = page.id.ifBlank { "page-$index" }.let { base ->
@@ -51,9 +101,9 @@ data class WorkspaceState(val pages: List<HomePage>) {
                 while (!seen.add(candidate)) { candidate = "$base-${n++}" }
                 candidate
             }
-            page.normalized().copy(id = id)
+            page.normalized(count).copy(id = id)
         }
-        return WorkspaceState(unique)
+        return WorkspaceState(unique, safeCols, safeRows)
     }
 
     companion object {
@@ -67,7 +117,10 @@ object WorkspaceCodec {
     fun encode(state: WorkspaceState): String {
         val root = JSONObject()
         val pages = JSONArray()
-        for (page in state.normalized().pages) {
+        val normalized = state.normalized()
+        root.put("cols", normalized.cols)
+        root.put("rows", normalized.rows)
+        for (page in normalized.pages) {
             val p = JSONObject()
             p.put("id", page.id)
             val cells = JSONArray()
@@ -84,17 +137,22 @@ object WorkspaceCodec {
         return try {
             val root = JSONObject(raw)
             val pagesJson = root.optJSONArray("pages") ?: return null
+            val (cols, rows) = normalizeGrid(
+                root.optInt("cols", WORKSPACE_COLS),
+                root.optInt("rows", WORKSPACE_ROWS),
+            )
+            val count = cols * rows
             val pages = ArrayList<HomePage>()
             for (i in 0 until pagesJson.length()) {
                 val p = pagesJson.optJSONObject(i) ?: continue
                 val cellsJson = p.optJSONArray("cells") ?: JSONArray()
                 val cells = ArrayList<HomeItem?>()
-                for (c in 0 until WORKSPACE_CELLS) {
+                for (c in 0 until count) {
                     cells.add(cellFromJson(cellsJson.optJSONObject(c)))
                 }
                 pages.add(HomePage(p.optString("id", "page-$i"), cells))
             }
-            WorkspaceState(pages).normalized()
+            WorkspaceState(pages, cols, rows).normalized()
         } catch (_: Exception) {
             null
         }
@@ -120,6 +178,13 @@ object WorkspaceCodec {
             }
             put("apps", apps)
         }
+        is HomeItem.Widget -> JSONObject().apply {
+            put("t", "widget")
+            put("id", item.itemId)
+            put("widgetId", item.appWidgetId)
+            put("spanX", item.spanXClamped)
+            put("spanY", item.spanYClamped)
+        }
     }
 
     private fun cellFromJson(obj: JSONObject?): HomeItem? {
@@ -140,6 +205,16 @@ object WorkspaceCodec {
                     if (pkg.isNotBlank()) apps.add(AppRef(pkg, o.optString("cls").ifBlank { null }))
                 }
                 HomeItem.Folder(id, obj.optString("name").ifBlank { "Folder" }, apps)
+            }
+            "widget" -> {
+                val widgetId = obj.optInt("widgetId", -1)
+                if (widgetId < 0) null
+                else HomeItem.Widget(
+                    itemId = obj.optString("id").ifBlank { "widget:$widgetId" },
+                    appWidgetId = widgetId,
+                    spanX = obj.optInt("spanX", 2),
+                    spanY = obj.optInt("spanY", 2),
+                )
             }
             else -> null
         }

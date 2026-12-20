@@ -27,6 +27,36 @@ class AppRepository(context: Context) {
             .sortedWith(compareBy(String.CASE_INSENSITIVE_ORDER) { it.label })
     }
 
+    /**
+     * Lightweight snapshot of installed launcher activity keys (`pkg/activity`), used to detect
+     * package installs/removals on resume without re-rendering every icon.
+     */
+    fun installedKeys(): Set<String> {
+        val viaLauncher = try {
+            val launcherApps = appContext.getSystemService(LauncherApps::class.java)
+            if (launcherApps == null) emptySet() else {
+                val user = Process.myUserHandle()
+                launcherApps.getActivityList(null, user).mapNotNull { info ->
+                    val component = info.componentName ?: return@mapNotNull null
+                    "${component.packageName}/${component.className}"
+                }.toSet()
+            }
+        } catch (_: Exception) {
+            emptySet()
+        }
+        if (viaLauncher.isNotEmpty()) return viaLauncher
+        return try {
+            val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            @Suppress("DEPRECATION")
+            pm.queryIntentActivities(intent, 0).mapNotNull { result ->
+                val activity = result.activityInfo ?: return@mapNotNull null
+                "${activity.packageName}/${activity.name}"
+            }.toSet()
+        } catch (_: Exception) {
+            emptySet()
+        }
+    }
+
     fun loadApp(packageName: String, className: String? = null): AppInfo? {
         if (packageName.isBlank()) return null
         return loadApps().firstOrNull { app ->
