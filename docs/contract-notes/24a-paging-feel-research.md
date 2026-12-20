@@ -1,0 +1,30 @@
+# 24a — Pane paging "feel" research (read-only)
+
+Scope: why horizontal pane scrolls feel bad despite 0% janky frames on synthetic swipes; what first-party pagers do; how to measure real drag smoothness.
+
+## A. What first-party pagers do (feel)
+
+1. **Physics, not tween.** Compose `PagerDefaults.flingBehavior` uses `rememberSplineBasedDecay()` for approach and `spring(stiffness = StiffnessMediumLow, visibilityThreshold = 1px)` to settle; slow drags snap on a 0.5 positional threshold (`snapPositionalThreshold = 0.5f`), fast flings always advance one page (`PagerSnapDistance.atMost(1)`). Velocity comes from a `VelocityTracker` over real event timestamps, not frame-diff smoothing. A 180ms tween + hand-rolled 900px/s cutoff cannot reproduce this curve (no deceleration, no release-velocity continuity).
+2. **Touch slop.** ViewPager2 uses `TOUCH_SLOP_PAGING` (scaled paging touch slop, larger than normal touch slop) and RecyclerView's drag logic; Launcher3 gates workspace paging on `ViewConfiguration.scaledPagingTouchSlop` too. Zupp's `GestureView` uses `12dp` and `Workspace`/`AppDrawer` use their own ad-hoc thresholds (`IconGesture.kt`), so activation distance differs per surface — inconsistent feel.
+3. **1:1 follow only inside bounds; resistance at edges, and no pan past edge.** Zupp's 0.25× edge resistance is fine, but fling uses `ceil/floor(pageFloat ± 0.001)`, so a flick after dragging 40% backwards can resolve to the wrong pane; pagers decide from `startPage` + direction.
+4. **Pre-scroll / nested scroll.** Pager dispatches via `NestedScrollConnection` and `ScrollableNode` — it consumes in the **Main pass after** inner scrollables had a chance in Pre-pass, supports `onPreScroll`/`onPostScroll`/`onPreFling`, and `HorizontalPager` exposes `pageNestedScrollConnection` so inner `LazyVerticalGrid` keeps vertical scroll. Zupp's grid (`AppDrawer.kt`) and Workspace decide axes themselves; tile gestures claim eagerly (`down.consume()`, `change.consume()`), stealing taps and fling continuation, with no nested-scroll arbitration against `LazyVerticalGrid`.
+5. **Event streaming.** Raw `onTouchEvent`/`pointerInput` loops receive batched samples; `VelocityTracker` consumes historical samples (`historicalX/Y`, `historicalEventTime`), whereas Zupp diffs only the current sample, so multi-sample batching collapses `dt` and spikes velocity.
+6. **Pointer ids.** `GestureView` cancels on `ACTION_POINTER_DOWN`; Compose handlers don't consistently track `pointerId`, so a second finger can jump `dx`.
+
+## B. Compose / interop pitfalls in Zupp
+
+7. `offsetPx` is read only inside `graphicsLayer { translationX = offsetPx }` — correct draw-phase read, no per-frame recomposition. But `dragging` is separate state flipped on start/end, recomposing the whole `HomeScreen` subtree (`PaneIndicator`, `Workspace`, drawer) at touch-down and release — a felt hitch even when steady-state frames are green.
+8. `AndroidView` interop: empty-home touches go AndroidView → callback → Compose state write → next vsync, one extra frame vs a Compose `pointerInput` on the strip. `update` reassigns callbacks every recomposition; `reset()` on release can disturb in-flight View state.
+9. `LaunchedEffect(pane, widthPx, dragging)` restarts on `pane` change and writes `offsetPx` per frame with no release-velocity hand-off; a mid-settle retarget snaps.
+10. Keep `graphicsLayer` compositing strategy Auto (Offscreen adds GPU cost) and avoid `shadowElevation`/`alpha` on the moving strip.
+
+## C. What to change in Zupp (file-level)
+
+- **`HomeScreen.kt`**: replace custom `onDrag/onDragEnd` velocity+target math with one `ScrollableState`/`AnchoredDraggableState` or a shared `PaneSwipeController` that owns a `VelocityTracker` fed by `MotionEvent.historical*` (GestureView) and `Change.historical*` (Compose). Use `splineBasedDecay` + `spring` settle (or `Animatable.animateTo(..., spring(StiffnessMediumLow))`) and hand release velocity into the settle animation. Decide target from start pane + velocity direction with a scaled minimum fling velocity (e.g. `ViewConfiguration.scaledMinimumFlingVelocity`), not hard-coded 900px/s. Keep `offsetPx` draw-phase read, but stop keying `LaunchedEffect` on `dragging`; expose a nullable `settleJob` and cancel/restart with momentum. Remove `dragging` from composition state driving large subtrees (use a `derivedStateOf` or read only in `PaneIndicator`).
+- **`GestureView.kt`**: use `ViewConfiguration.scaledPagingTouchSlop`, do not `requestDisallowInterceptTouchEvent` unconditionally, feed full `MotionEvent` (including historical) to the controller, track active pointer id, and expose a `VelocityTracker` instead of an ad-hoc `onPaneDragEnd(dx, v)`.
+- **`Workspace.kt` / `IconGesture.kt` / `AppDrawer.kt`**: replace per-tile `awaitEachGesture` loops with `Modifier.pointerInput { detectHorizontalDragGestures(...) }` or share the strip controller; don't `consume()` on `down`; on `AppDrawer` let `LazyVerticalGrid` scroll vertically and only claim horizontal after slop; route through a common `PaneDragSink` rather than passing lambdas down (stops unstable lambda churn).
+- **`HomeScreen.kt` interop**: move pane drag handling into Compose `pointerInput` on the strip root and keep `GestureView` only for non-paging gesture recognition, or put an invisible Compose `Box` with pointerInput above the AndroidView for pane drags to cut one frame of latency.
+
+## D. Measuring real swipe smoothness
+
+11. Synthetic `adb input swipe` sends constant-speed straight lines at fixed intervals — it misses acceleration, arcs, pressure and 120Hz jitter, so 0% jank there means little. Use Perfetto `android.surfaceflinger.frametimeline` + `sched`/`gfx` for Expected vs Actual (`AppDeadlineMissed`, `BufferStuffing`); `dumpsys gfxinfo <pkg> framestats` for stage breakdown; JankStats/Macrobenchmark for regressions. Without a human: replay **recorded human** `MotionEvent` traces through the app, or vary-speed curved `input motionevent` sequences, measuring input-to-present latency, frame-time distribution, and settle smoothness separately from drag follow.

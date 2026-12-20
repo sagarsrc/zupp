@@ -165,37 +165,39 @@ fun AppDrawer(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val slop = viewConfiguration.touchSlop
                     var tracking = false
-                    var prevX = down.position.x
-                    var prevT = down.uptimeMillis
-                    var vx = 0f
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        val dx = change.position.x - down.position.x
-                        val dy = change.position.y - down.position.y
-                        if (!tracking) {
-                            if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
-                                tracking = true
-                            } else if (abs(dy) > slop) {
-                                break // vertical drag: leave it to the grid
+                    var anchorDx = 0f
+                    var lastRel = 0f
+                    var ended = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (!tracking) {
+                                if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
+                                    tracking = true
+                                    anchorDx = dx // relative movement starts at zero (no jump)
+                                } else if (abs(dy) > slop) {
+                                    break // vertical drag: leave it to the grid
+                                }
                             }
-                        }
-                        if (tracking) {
-                            change.consume()
-                            val dt = change.uptimeMillis - prevT
-                            if (dt > 0) {
-                                vx = (change.position.x - prevX) / dt * 1000f
-                                prevX = change.position.x
-                                prevT = change.uptimeMillis
-                            }
-                            if (!change.pressed) {
-                                dragEndLatest(dx, vx)
+                            if (tracking) {
+                                lastRel = dx - anchorDx
+                                change.consume()
+                                if (change.pressed) {
+                                    dragLatest(lastRel)
+                                } else {
+                                    ended = true
+                                    dragEndLatest(lastRel, 0f)
+                                    break
+                                }
+                            } else if (!change.pressed) {
                                 break
                             }
-                            dragLatest(dx)
-                        } else if (!change.pressed) {
-                            break
                         }
+                    } finally {
+                        if (tracking && !ended) dragEndLatest(lastRel, 0f)
                     }
                 }
             },

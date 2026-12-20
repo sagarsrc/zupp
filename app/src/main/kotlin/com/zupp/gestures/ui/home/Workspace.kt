@@ -738,6 +738,9 @@ private fun Modifier.workspaceTileGestures(
                 var finished = false
                 var dragActive = false
                 var paneDragging = false
+                var paneAnchorX = 0f
+                var paneEnded = false
+                var deltaXSnapshot = 0f
                 var remaining = LongPressMillis
                 try {
                     while (true) {
@@ -757,14 +760,16 @@ private fun Modifier.workspaceTileGestures(
                             ?: event.changes.firstOrNull()
                         if (change == null) break
                         val delta = change.position - down.position
+                        deltaXSnapshot = delta.x
                         val distance = delta.getDistance()
                         when {
                             paneDragging -> {
+                                val rel = delta.x - paneAnchorX
                                 if (change.pressed) {
-                                    paneDragState.value(delta.x)
+                                    paneDragState.value(rel)
                                 } else {
-                                    val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
-                                    paneDragEndState.value(delta.x, delta.x * 1000f / elapsed)
+                                    paneEnded = true
+                                    paneDragEndState.value(rel, 0f)
                                     break
                                 }
                             }
@@ -796,14 +801,13 @@ private fun Modifier.workspaceTileGestures(
                                     abs(delta.x) > abs(delta.y) * 1.2f
                                 if (horizontalPaneDrag) {
                                     paneDragging = true
+                                    paneAnchorX = delta.x // relative movement starts at zero
                                     swiped = true
                                     finished = true
                                     if (!change.pressed) {
-                                        val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
-                                        paneDragEndState.value(delta.x, delta.x * 1000f / elapsed)
+                                        paneEnded = true
+                                        paneDragEndState.value(0f, 0f)
                                         break
-                                    } else {
-                                        paneDragState.value(delta.x)
                                     }
                                 } else if (isSwipeDelta(delta)) {
                                     swiped = true
@@ -829,6 +833,9 @@ private fun Modifier.workspaceTileGestures(
                     }
                 } finally {
                     pressState.value(false)
+                    if (paneDragging && !paneEnded) {
+                        paneDragEndState.value(deltaXSnapshot - paneAnchorX, 0f)
+                    }
                     if (dragActive) dragCancelState.value()
                 }
             }

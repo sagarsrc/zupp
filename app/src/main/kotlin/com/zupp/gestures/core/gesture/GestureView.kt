@@ -48,6 +48,8 @@ class GestureView @JvmOverloads constructor(
     private var downY = 0f
     private var downTime = 0L
     private var pagingActive = false
+    private var pagingAnchorX = 0f
+    private var pagingPointerId = -1
     private var lastPaneDx = 0f
     private var longPressArmed = false
     private var longPressFired = false
@@ -81,6 +83,8 @@ class GestureView @JvmOverloads constructor(
                 downY = event.y
                 downTime = event.eventTime
                 pagingActive = false
+                pagingAnchorX = 0f
+                pagingPointerId = event.getPointerId(0)
                 lastPaneDx = 0f
                 longPressArmed = false
                 longPressFired = false
@@ -89,26 +93,38 @@ class GestureView @JvmOverloads constructor(
                 SampleAction.DOWN
             }
             MotionEvent.ACTION_POINTER_DOWN -> {
-                finishPaging(event, cancelled = true)
-                cancelLongPressTracking()
+                // A second finger while paging: keep tracking the original pointer instead of
+                // aborting the drag mid-gesture.
+                if (!pagingActive) {
+                    finishPaging(event, cancelled = true)
+                    cancelLongPressTracking()
+                }
                 SampleAction.DOWN
             }
             MotionEvent.ACTION_MOVE -> {
-                val dx = event.x - downX
-                val dy = event.y - downY
+                val pointerIndex = event.findPointerIndex(pagingPointerId).let { if (it < 0) 0 else it }
+                val px = event.getX(pointerIndex)
+                val py = event.getY(pointerIndex)
+                val dx = px - downX
+                val dy = py - downY
                 if (!longPressFired && dx * dx + dy * dy > touchSlop * touchSlop) {
                     cancelLongPressTracking()
                 }
-                if (pagingEnabled && event.pointerCount == 1) {
-                    if (!pagingActive && kotlin.math.abs(dx) > touchSlop &&
+                if (pagingEnabled) {
+                    if (!pagingActive && event.pointerCount == 1 &&
+                        kotlin.math.abs(dx) > touchSlop &&
                         kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.2f
                     ) {
                         pagingActive = true
+                        // Anchor at the slop-crossing point so the strip starts moving exactly
+                        // with the finger from zero (no jump of the pre-slop displacement).
+                        pagingAnchorX = px
                         cancelLongPressTracking()
                     }
                     if (pagingActive) {
-                        lastPaneDx = dx
-                        onPaneDrag?.invoke(dx)
+                        val rel = px - pagingAnchorX
+                        lastPaneDx = rel
+                        onPaneDrag?.invoke(rel)
                     }
                 }
                 SampleAction.MOVE
@@ -162,11 +178,13 @@ class GestureView @JvmOverloads constructor(
     private fun finishPaging(event: MotionEvent, cancelled: Boolean) {
         if (!pagingActive) return
         pagingActive = false
-        val dx = if (cancelled) lastPaneDx else event.x - downX
+        val index = event.findPointerIndex(pagingPointerId).let { if (it < 0) 0 else it }
+        val dx = if (cancelled) lastPaneDx else event.getX(index) - pagingAnchorX
         val elapsed = (event.eventTime - downTime).coerceAtLeast(1L)
         val velocity = if (cancelled) 0f else dx / elapsed * 1000f
         onPaneDragEnd?.invoke(dx, velocity)
         lastPaneDx = 0f
+        pagingAnchorX = 0f
     }
 
     private fun cancelLongPressTracking() {

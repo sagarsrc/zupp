@@ -2,6 +2,7 @@ package com.zupp.gestures.ui.home
 
 
 import android.text.format.DateFormat
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -46,9 +47,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -96,6 +99,7 @@ import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
 
 /**
  * Home area. Pane model (left → right): Groups (pane 0) · Home (pane 1, always decluttered) ·
@@ -140,7 +144,7 @@ fun HomeScreen(
     val currentLongPressEmpty by rememberUpdatedState(onLongPressEmpty)
     val currentPagingEnabled by rememberUpdatedState(pagingEnabled)
     val dragBridge = remember { PaneDragBridge() }
-    var dragging by remember { mutableStateOf(false) }
+    val draggingState = remember { mutableStateOf(false) }
 
     // Accessibility: expose every bound home gesture as a custom action on the gesture surface.
     val gestureActions = remember(state.boundGestures) {
@@ -205,92 +209,96 @@ fun HomeScreen(
                 val widthPx = constraints.maxWidth.toFloat()
                 val paneCount = pages.size + 2
                 val widthDp = with(density) { widthPx.toDp() }
-                var offsetPx by remember {
-                    mutableStateOf(-pane.coerceIn(0, paneCount - 1) * widthPx)
-                }
-                var dragStartPx by remember { mutableStateOf(0f) }
-                // Smoothed velocity tracked here (children's single-frame velocity is noisy at lift).
-                var lastDragDx by remember { mutableStateOf(0f) }
-                var lastDragTime by remember { mutableStateOf(0L) }
-                var dragStartTime by remember { mutableStateOf(0L) }
-                var smoothedVelocity by remember { mutableStateOf(0f) }
+                val offsetState = remember { mutableFloatStateOf(-pane.coerceIn(0, paneCount - 1) * widthPx) }
+                // Plain (non-observed) drag state: dragging never recomposes the home subtree.
+                val drag = remember { StripDragState() }
 
-                // Settle animation: also keyed on `dragging` so grabbing the strip cancels any
-                // in-flight settle, and releasing without a pane change springs back here.
-                LaunchedEffect(pane, widthPx, dragging) {
-                    if (!dragging && widthPx > 0f) {
-                        val target = -pane.coerceIn(0, paneCount - 1) * widthPx
-                        if (kotlin.math.abs(offsetPx - target) > 0.5f) {
+                // Programmatic pane changes (dots, chips, open-drawer action, back) animate here.
+                LaunchedEffect(pane, widthPx, paneCount) {
+                    if (widthPx <= 0f) return@LaunchedEffect
+                    if (drag.settlingTarget == pane) {
+                        // Came from our own drag release; the momentum settle is already running.
+                        drag.settlingTarget = null
+                        return@LaunchedEffect
+                    }
+                    drag.settleJob?.cancel()
+                    val targetPx = -pane.coerceIn(0, paneCount - 1) * widthPx
+                    if (abs(offsetState.floatValue - targetPx) > 0.5f) {
+                        drag.settleJob = launch {
                             animate(
-                                initialValue = offsetPx,
-                                targetValue = target,
-                                animationSpec = tween(180, easing = FastOutSlowInEasing),
-                            ) { v, _ -> offsetPx = v }
+                                initialValue = offsetState.floatValue,
+                                targetValue = targetPx,
+                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
+                            ) { v, _ -> offsetState.floatValue = v }
                         }
                     }
                 }
 
+                // Drag progress is sent as dx relative to the slop-crossing anchor, so the strip
+                // starts moving exactly under the finger (no teleport on activation).
                 val onDragStart: () -> Unit = {
-                    if (!dragging) {
-                        dragging = true
-                        dragStartPx = offsetPx
-                        lastDragDx = 0f
-                        lastDragTime = 0L
-                        dragStartTime = android.os.SystemClock.uptimeMillis()
-                        smoothedVelocity = 0f
+                    if (pagingEnabled && !drag.dragging) {
+                        drag.settleJob?.cancel()
+                        drag.dragging = true
+                        draggingState.value = true
+                        drag.dragStartPx = offsetState.floatValue
+                        drag.dragStartPane = (-drag.dragStartPx / widthPx.coerceAtLeast(1f))
+                            .roundToInt().coerceIn(0, paneCount - 1)
+                        drag.samples.clear()
+                        drag.samples.addLast(SystemClock.uptimeMillis() to 0f)
                     }
                 }
                 val onDrag: (Float) -> Unit = { dxPx ->
-                    val now = android.os.SystemClock.uptimeMillis()
-                    if (!dragging) {
-                        dragging = true
-                        dragStartPx = offsetPx
-                        lastDragDx = 0f
-                        lastDragTime = now
-                        dragStartTime = now
-                        smoothedVelocity = 0f
-                    } else {
-                        val dt = now - lastDragTime
-                        if (dt > 0L) {
-                            val instant = (dxPx - lastDragDx) / dt * 1000f
-                            smoothedVelocity = smoothedVelocity * 0.5f + instant * 0.5f
-                            lastDragDx = dxPx
-                            lastDragTime = now
+                    if (pagingEnabled) {
+                        if (!drag.dragging) onDragStart()
+                        val now = SystemClock.uptimeMillis()
+                        drag.samples.addLast(now to dxPx)
+                        while (drag.samples.size > 2 && now - drag.samples.first().first > 120L) {
+                            drag.samples.removeFirst()
                         }
-                    }
-                    val minPx = -(paneCount - 1) * widthPx
-                    val raw = dragStartPx + dxPx
-                    offsetPx = when {
-                        raw > 0f -> raw * 0.25f
-                        raw < minPx -> minPx + (raw - minPx) * 0.25f
-                        else -> raw
+                        val minPx = -(paneCount - 1) * widthPx
+                        val raw = drag.dragStartPx + dxPx
+                        offsetState.floatValue = when {
+                            raw > 0f -> raw * 0.25f
+                            raw < minPx -> minPx + (raw - minPx) * 0.25f
+                            else -> raw
+                        }
                     }
                 }
                 val onDragEnd: (Float, Float) -> Unit = { dxPx, _ ->
-                    if (dragging) {
-                        dragging = false
-                        val safeWidth = widthPx.coerceAtLeast(1f)
-                        val pageFloat = -(dragStartPx + dxPx) / safeWidth
-                        // Trust velocity that agrees with the drag direction. Prefer the smoothed
-                        // frame velocity, fall back to the average over the whole drag (fast flicks
-                        // often deliver only one or two move samples).
-                        val elapsedMs = (android.os.SystemClock.uptimeMillis() - dragStartTime).coerceAtLeast(1L)
-                        val avgVelocity = dxPx / elapsedMs * 1000f
-                        val vx = when {
-                            dxPx == 0f -> 0f
-                            (smoothedVelocity > 0f) == (dxPx > 0f) && abs(smoothedVelocity) >= 900f -> smoothedVelocity
-                            (avgVelocity > 0f) == (dxPx > 0f) -> avgVelocity
-                            else -> 0f
+                    if (drag.dragging) {
+                        drag.dragging = false
+                        draggingState.value = false
+                        val safeW = widthPx.coerceAtLeast(1f)
+                        val now = SystemClock.uptimeMillis()
+                        val first = drag.samples.firstOrNull()
+                        val last = drag.samples.lastOrNull()
+                        var vx = 0f
+                        if (first != null && last != null && last.first > first.first &&
+                            now - last.first <= 80L
+                        ) {
+                            vx = (last.second - first.second) / (last.first - first.first) * 1000f
                         }
-                        val decided = when {
-                            vx <= -900f -> ceil(pageFloat + 0.001f)
-                            vx >= 900f -> floor(pageFloat - 0.001f)
-                            else -> pageFloat.roundToInt().toFloat()
-                        }
-                        val target = decided.toInt().coerceIn(0, paneCount - 1)
-                        // Setting dragging=false re-runs the settle LaunchedEffect: it snaps back
-                        // when target == pane, or animates to the new pane after onPaneChange.
+                        if (dxPx != 0f && ((vx > 0f) != (dxPx > 0f))) vx = 0f
+                        val pageFloat = drag.dragStartPane + dxPx / safeW
+                        val fling = abs(vx) >= 420f
+                        val target = when {
+                            fling && vx < 0f -> drag.dragStartPane + 1
+                            fling && vx > 0f -> drag.dragStartPane - 1
+                            else -> pageFloat.roundToInt()
+                        }.coerceIn(0, paneCount - 1)
+                        val targetPx = -target * safeW
+                        drag.settleJob?.cancel()
+                        drag.settlingTarget = target
                         if (target != pane) onPaneChange(target)
+                        drag.settleJob = scope.launch {
+                            animate(
+                                initialValue = offsetState.floatValue,
+                                targetValue = targetPx,
+                                initialVelocity = vx,
+                                animationSpec = spring(dampingRatio = 0.86f, stiffness = 380f),
+                            ) { v, _ -> offsetState.floatValue = v }
+                        }
                     }
                 }
 
@@ -312,7 +320,7 @@ fun HomeScreen(
                                 .fillMaxHeight()
                                 // Draw-phase translation only: no relayout/recomposition per
                                 // drag frame (layout offset would relayout 3 panes every frame).
-                                .graphicsLayer { translationX = offsetPx },
+                                .graphicsLayer { translationX = offsetState.floatValue },
                         ) {
                         // Slot 0: Groups (left-most pane).
                         Box(Modifier.width(widthDp).fillMaxHeight()) {
@@ -384,7 +392,7 @@ fun HomeScreen(
                         onPaneChange = onPaneChange,
                         onAddPane = onAddPane,
                         onRemovePane = onRemovePane,
-                        dragging = dragging,
+                        draggingState = draggingState,
                     )
                 }
             }
@@ -452,6 +460,16 @@ fun HomeScreen(
         }
 }
 
+/** Plain drag bookkeeping for the pane strip (never read during composition). */
+private class StripDragState {
+    var dragging = false
+    var dragStartPx = 0f
+    var dragStartPane = 0
+    var settleJob: Job? = null
+    var settlingTarget: Int? = null
+    val samples = ArrayDeque<Pair<Long, Float>>()
+}
+
 /** Bridges GestureView callbacks (created outside the strip) to the live drag controller. */
 private class PaneDragBridge {
     var onDragStart: () -> Unit = {}
@@ -470,8 +488,9 @@ private fun PaneIndicator(
     onPaneChange: (Int) -> Unit,
     onAddPane: () -> Unit,
     onRemovePane: (Int) -> Unit,
-    dragging: Boolean = false,
+    draggingState: State<Boolean>,
 ) {
+    val dragging = draggingState.value
     var editMode by remember { mutableStateOf(false) }
     Box(
         modifier = Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 20.dp),

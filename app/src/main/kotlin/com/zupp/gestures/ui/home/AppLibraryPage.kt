@@ -110,30 +110,39 @@ fun AppLibraryPage(
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val slop = viewConfiguration.touchSlop
                     var tracking = false
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        val dx = change.position.x - down.position.x
-                        val dy = change.position.y - down.position.y
-                        if (!tracking) {
-                            if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
-                                tracking = true
-                            } else if (abs(dy) > slop) {
+                    var anchorDx = 0f
+                    var lastRel = 0f
+                    var ended = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (!tracking) {
+                                if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
+                                    tracking = true
+                                    anchorDx = dx // relative movement starts at zero (no jump)
+                                } else if (abs(dy) > slop) {
+                                    break
+                                }
+                            }
+                            if (tracking) {
+                                lastRel = dx - anchorDx
+                                change.consume()
+                                if (change.pressed) {
+                                    paneDragLatest.value(lastRel)
+                                } else {
+                                    ended = true
+                                    paneDragEndLatest.value(lastRel, 0f)
+                                    break
+                                }
+                            } else if (!change.pressed) {
                                 break
                             }
                         }
-                        if (tracking) {
-                            change.consume()
-                            if (change.pressed) {
-                                paneDragLatest.value(dx)
-                            } else {
-                                val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
-                                paneDragEndLatest.value(dx, dx * 1000f / elapsed)
-                                break
-                            }
-                        } else if (!change.pressed) {
-                            break
-                        }
+                    } finally {
+                        if (tracking && !ended) paneDragEndLatest.value(lastRel, 0f)
                     }
                 }
             },
