@@ -47,6 +47,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -153,12 +155,53 @@ fun AppDrawer(
     val recentsOffset = if (recentApps.isNotEmpty()) 1 else 0
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    val dismissLatest by rememberUpdatedState(onDismiss)
+    val dragX = remember { mutableStateOf(0f) }
+    val dismissPx = with(LocalDensity.current) { 88.dp.toPx() }
 
     ZuppBackground(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(ZuppColors.InkSoft.copy(alpha = 0.92f)),
+                .background(ZuppColors.InkSoft.copy(alpha = 0.92f))
+                .graphicsLayer { translationX = dragX.value * 0.30f }
+                // Swipe right anywhere on the drawer pane to slide back to Home. The A–Z grid
+                // only consumes vertical drags, so horizontal drags reach this parent handler.
+                .pointerInput(Unit) {
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val slop = viewConfiguration.touchSlop
+                        var tracking = false
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            val dx = change.position.x - down.position.x
+                            val dy = change.position.y - down.position.y
+                            if (!tracking) {
+                                if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
+                                    tracking = true
+                                } else if (abs(dy) > slop) {
+                                    break // vertical scroll or tap: leave it to the content
+                                }
+                            }
+                            if (tracking) {
+                                dragX.value = dx.coerceAtLeast(0f)
+                                change.consume()
+                                if (!change.pressed) {
+                                    if (dx >= dismissPx) {
+                                        dismissLatest()
+                                    } else {
+                                        dragX.value = 0f
+                                    }
+                                    break
+                                }
+                            } else if (!change.pressed) {
+                                break
+                            }
+                        }
+                        dragX.value = 0f
+                    }
+                },
         ) {
             // Swallow touches on empty regions so the home gesture view underneath stays idle.
             DrawerTouchShield(Modifier.matchParentSize())
