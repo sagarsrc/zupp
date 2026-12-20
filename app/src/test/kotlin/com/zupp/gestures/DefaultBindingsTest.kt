@@ -10,7 +10,7 @@ import org.junit.Test
 
 class DefaultBindingsTest {
     @Test
-    fun onlyTheEightDocumentedGesturesAreBound() {
+    fun theDocumentedGesturesAreBound() {
         val expected = mapOf(
             GestureId.SWIPE_UP to ActionType.OPEN_APP_DRAWER,
             GestureId.SWIPE_DOWN to ActionType.EXPAND_NOTIFICATIONS,
@@ -20,6 +20,8 @@ class DefaultBindingsTest {
             GestureId.TWO_FINGER_SWIPE_UP to ActionType.OPEN_ZUPP_SEARCH,
             GestureId.TWO_FINGER_SWIPE_DOWN to ActionType.EXPAND_QUICK_SETTINGS,
             GestureId.PINCH_IN to ActionType.OPEN_ZUPP_SETTINGS,
+            GestureId.ROTATE_CLOCKWISE to ActionType.OPEN_RECENTS,
+            GestureId.ROTATE_COUNTERCLOCKWISE to ActionType.OPEN_APP_DRAWER,
         )
         val bindings: Map<GestureId, ActionSpec> = SettingsRepository.defaultBindings
         assertEquals(expected.mapValues { ActionSpec(it.value) }, bindings)

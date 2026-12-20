@@ -235,10 +235,11 @@ class GestureEngineTest {
     }
 
     @Test
-    fun pinchTakesPriorityOverRotationAndVerticalTravel() {
+    fun rotationTakesPriorityOverPinchAndVerticalTravel() {
+        // The pair closes from 200px to ~120px while rotating ~25 degrees: rotation must win.
         val a = first.copy(y = 550f)
         val b = second.copy(x = 300f, y = 670f)
-        assertEquals(GestureId.PINCH_IN, pairStroke(a, b))
+        assertEquals(GestureId.ROTATE_CLOCKWISE, pairStroke(a, b))
     }
 
     @Test

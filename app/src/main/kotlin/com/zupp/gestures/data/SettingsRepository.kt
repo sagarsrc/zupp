@@ -34,11 +34,25 @@ class SettingsRepository private constructor(context: Context) {
         preferences = snapshot?.first
         val saved = snapshot?.second.orEmpty()
         val initialBindings = if (saved[INITIALIZED] == true) {
-            buildMap {
+            val loaded = buildMap {
                 for (gesture in GestureId.entries) {
                     val action = ActionCodec.decode(saved[key(gesture)] as? String)
                     if (action != null) put(gesture, action)
                 }
+            }
+            // One-time seed for installs that predate the rotation gestures: bind them only if
+            // the user has not set anything for those gestures.
+            if (saved[ROTATION_SEEDED] != true) {
+                val missing = ROTATION_GESTURES.filter { it !in loaded }
+                persist {
+                    putBoolean(ROTATION_SEEDED, true)
+                    for (gesture in missing) {
+                        defaultBindings[gesture]?.let { putString(key(gesture), ActionCodec.encode(it)) }
+                    }
+                }
+                loaded + missing.mapNotNull { gesture -> defaultBindings[gesture]?.let { gesture to it } }
+            } else {
+                loaded
             }
         } else {
             writeDefaults()
@@ -90,6 +104,7 @@ class SettingsRepository private constructor(context: Context) {
     private fun writeDefaults() {
         persist {
             putBoolean(INITIALIZED, true)
+            putBoolean(ROTATION_SEEDED, true)
             for (gesture in GestureId.entries) {
                 val action = defaultBindings[gesture]
                 if (action == null) remove(key(gesture)) else putString(key(gesture), ActionCodec.encode(action))
@@ -174,6 +189,12 @@ class SettingsRepository private constructor(context: Context) {
         private const val WALLPAPER_COLORS = "wallpaper_colors"
         private const val NOTIFICATION_DOTS = "notification_dots"
         private const val DOCK_STOCK_SEEDED = "dock_stock_seeded_v1"
+        private const val ROTATION_SEEDED = "rotation_seeded_v1"
+
+        private val ROTATION_GESTURES = listOf(
+            GestureId.ROTATE_CLOCKWISE,
+            GestureId.ROTATE_COUNTERCLOCKWISE,
+        )
 
         @Volatile
         private var instance: SettingsRepository? = null
@@ -191,6 +212,8 @@ class SettingsRepository private constructor(context: Context) {
             put(GestureId.TWO_FINGER_SWIPE_UP, ActionSpec.builtin(ActionType.OPEN_ZUPP_SEARCH))
             put(GestureId.TWO_FINGER_SWIPE_DOWN, ActionSpec.builtin(ActionType.EXPAND_QUICK_SETTINGS))
             put(GestureId.PINCH_IN, ActionSpec.builtin(ActionType.OPEN_ZUPP_SETTINGS))
+            put(GestureId.ROTATE_CLOCKWISE, ActionSpec.builtin(ActionType.OPEN_RECENTS))
+            put(GestureId.ROTATE_COUNTERCLOCKWISE, ActionSpec.builtin(ActionType.OPEN_APP_DRAWER))
         }
     }
 }

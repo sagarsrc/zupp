@@ -138,11 +138,8 @@ class GestureEngine(
 
     private fun resolvePair(touch: TwoFinger): GestureId? {
         // Only the initial and last complete pairs matter. Defer geometry until lift.
-        val initialDistance = distance(touch.first, touch.second).coerceAtLeast(1f)
-        val scale = distance(touch.lastFirst, touch.lastSecond) / initialDistance
-        if (scale <= thresholds.pinchMinScale) return GestureId.PINCH_IN
-        if (scale >= thresholds.pinchMaxScale) return GestureId.PINCH_OUT
-
+        // Rotation wins over pinch and two-finger swipes: rotating a finger pair inevitably
+        // changes spacing/travel slightly, so a clear rotation must not be misread as a pinch.
         val delta = angle(touch.lastFirst, touch.lastSecond) - angle(touch.first, touch.second)
         val rotation = when {
             delta <= -180.0 -> delta + 360.0
@@ -152,6 +149,11 @@ class GestureEngine(
         if (abs(rotation) >= thresholds.rotationMinDegrees) {
             return if (rotation > 0.0) GestureId.ROTATE_CLOCKWISE else GestureId.ROTATE_COUNTERCLOCKWISE
         }
+
+        val initialDistance = distance(touch.first, touch.second).coerceAtLeast(1f)
+        val scale = distance(touch.lastFirst, touch.lastSecond) / initialDistance
+        if (scale <= thresholds.pinchMinScale) return GestureId.PINCH_IN
+        if (scale >= thresholds.pinchMaxScale) return GestureId.PINCH_OUT
 
         val dx = ((touch.lastFirst.x - touch.first.x) + (touch.lastSecond.x - touch.second.x)) / 2f
         val dy = ((touch.lastFirst.y - touch.first.y) + (touch.lastSecond.y - touch.second.y)) / 2f
