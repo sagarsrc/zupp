@@ -56,6 +56,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -158,7 +159,7 @@ fun AppDrawer(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(ZuppColors.InkSoft)
+            .background(Color.Black)
             .onGloballyPositioned { coord -> coordsRef[0] = coord }
             // Forward live horizontal drags to the strip; vertical drags bail immediately so
             // the A–Z grid scrolls normally. Never dismisses locally — the host snaps the strip.

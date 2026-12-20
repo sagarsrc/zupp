@@ -163,7 +163,7 @@ fun HomeScreen(
             }
     }
 
-    ZuppBackground(modifier.fillMaxSize(), wallpaper = true) {
+    ZuppBackground(modifier.fillMaxSize(), solidBlack = true) {
         // Keep the touch surface edge-to-edge. Only interactive controls intercept input.
         AndroidView(
             factory = { context ->

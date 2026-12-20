@@ -56,8 +56,16 @@ import com.zupp.gestures.ui.theme.ZuppColors
 fun ZuppBackground(
     modifier: Modifier = Modifier,
     wallpaper: Boolean = false,
+    solidBlack: Boolean = false,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    if (solidBlack) {
+        Box(
+            modifier = modifier.fillMaxSize().background(Color.Black),
+            content = content,
+        )
+        return
+    }
     val base = if (wallpaper) {
         Modifier.background(
             Brush.verticalGradient(
