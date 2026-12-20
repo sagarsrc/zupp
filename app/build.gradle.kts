@@ -12,8 +12,8 @@ android {
         applicationId = "com.zupp.gestures"
         minSdk = 31
         targetSdk = 37
-        versionCode = 9
-        versionName = "1.0.8"
+        versionCode = 11
+        versionName = "1.0.10"
     }
 
     buildTypes {
@@ -70,4 +70,5 @@ dependencies {
     implementation(libs.kotlinx.coroutines.android)
     debugImplementation(libs.androidx.compose.ui.tooling)
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
 }

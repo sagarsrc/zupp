@@ -1,9 +1,8 @@
 package com.zupp.gestures.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import android.net.Uri
-import org.json.JSONArray
-import org.json.JSONObject
 
 /**
  * Full launcher configuration backup / restore.
@@ -15,66 +14,21 @@ import org.json.JSONObject
  */
 object ConfigBackup {
     private const val PREFS_NAME = "zupp_prefs"
-    private const val FORMAT = "zupp-backup"
-    private const val FORMAT_VERSION = 1
 
     fun encode(context: Context): String {
         val prefs = context.applicationContext
             .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        val data = JSONObject()
-        for ((key, value) in prefs.all) {
-            val entry = when (value) {
-                is Boolean -> JSONObject().put("t", "b").put("v", value)
-                is Int -> JSONObject().put("t", "i").put("v", value)
-                is Long -> JSONObject().put("t", "l").put("v", value)
-                is Float -> JSONObject().put("t", "f").put("v", value.toDouble())
-                is String -> JSONObject().put("t", "s").put("v", value)
-                is Set<*> -> JSONObject().put("t", "ss").put(
-                    "v",
-                    JSONArray().apply { value.forEach { item -> put(item.toString()) } },
-                )
-                else -> null
-            }
-            if (entry != null) data.put(key, entry)
-        }
-        return JSONObject()
-            .put("format", FORMAT)
-            .put("version", FORMAT_VERSION)
-            .put("exportedAtMs", System.currentTimeMillis())
-            .put("data", data)
-            .toString(2)
+        return ConfigBackupCodec.encode(readEntries(prefs), System.currentTimeMillis())
     }
 
     /** Validates and replaces all launcher preferences with the backup content. */
     fun decode(context: Context, json: String): Boolean {
+        val entries = ConfigBackupCodec.decode(json) ?: return false
         return try {
-            val root = JSONObject(json)
-            if (root.optString("format") != FORMAT) return false
-            if (root.optInt("version", 0) > FORMAT_VERSION) return false
-            val data = root.optJSONObject("data") ?: return false
             val prefs = context.applicationContext
                 .getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             val editor = prefs.edit().clear()
-            val keys = data.keys()
-            while (keys.hasNext()) {
-                val key = keys.next()
-                val entry = data.optJSONObject(key) ?: continue
-                when (entry.optString("t")) {
-                    "b" -> editor.putBoolean(key, entry.optBoolean("v"))
-                    "i" -> editor.putInt(key, entry.optInt("v"))
-                    "l" -> editor.putLong(key, entry.optLong("v"))
-                    "f" -> editor.putFloat(key, entry.optDouble("v").toFloat())
-                    "s" -> editor.putString(key, entry.optString("v"))
-                    "ss" -> {
-                        val array = entry.optJSONArray("v")
-                        val set = LinkedHashSet<String>()
-                        if (array != null) {
-                            for (i in 0 until array.length()) set.add(array.optString(i))
-                        }
-                        editor.putStringSet(key, set)
-                    }
-                }
-            }
+            for ((key, value) in entries) writeEntry(editor, key, value)
             editor.commit()
         } catch (_: Exception) {
             false
@@ -98,5 +52,37 @@ object ConfigBackup {
         decode(context, text)
     } catch (_: Exception) {
         false
+    }
+
+    private fun readEntries(prefs: SharedPreferences): Map<String, BackupValue> {
+        val result = LinkedHashMap<String, BackupValue>()
+        for ((key, value) in prefs.all) {
+            val entry = when (value) {
+                is Boolean -> BackupValue.Bool(value)
+                is Int -> BackupValue.IntValue(value)
+                is Long -> BackupValue.LongValue(value)
+                is Float -> BackupValue.FloatValue(value)
+                is String -> BackupValue.Str(value)
+                is Set<*> -> BackupValue.StrSet(value.map { it.toString() }.toSet())
+                else -> null
+            }
+            if (entry != null) result[key] = entry
+        }
+        return result
+    }
+
+    private fun writeEntry(
+        editor: SharedPreferences.Editor,
+        key: String,
+        value: BackupValue,
+    ) {
+        when (value) {
+            is BackupValue.Bool -> editor.putBoolean(key, value.value)
+            is BackupValue.IntValue -> editor.putInt(key, value.value)
+            is BackupValue.LongValue -> editor.putLong(key, value.value)
+            is BackupValue.FloatValue -> editor.putFloat(key, value.value)
+            is BackupValue.Str -> editor.putString(key, value.value)
+            is BackupValue.StrSet -> editor.putStringSet(key, value.value)
+        }
     }
 }
