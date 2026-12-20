@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Wallpaper
@@ -42,6 +43,7 @@ fun HomeMenuSheet(
     onAddPane: () -> Unit,
     onAddWidget: () -> Unit,
     onAddApps: () -> Unit,
+    onEditHome: () -> Unit,
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -62,6 +64,15 @@ fun HomeMenuSheet(
                 style = MaterialTheme.typography.titleLarge,
                 color = ZuppColors.Text,
                 modifier = Modifier.padding(start = 8.dp, bottom = 8.dp),
+            )
+            HomeMenuRow(
+                icon = Icons.Rounded.Edit,
+                title = "Edit home",
+                subtitle = "Move or remove apps, folders and widgets",
+                onClick = {
+                    onDismiss()
+                    onEditHome()
+                },
             )
             HomeMenuRow(
                 icon = Icons.Rounded.Apps,

@@ -2,14 +2,21 @@ package com.zupp.gestures.ui.home
 
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +36,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material3.AlertDialog
@@ -38,6 +46,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
@@ -108,6 +118,8 @@ fun Workspace(
     pageIndex: Int,
     gridCols: Int,
     gridRows: Int,
+    editMode: Boolean,
+    onExitEdit: () -> Unit,
     onPageIndexChange: (Int) -> Unit,
     onOpenApp: (AppInfo) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
@@ -187,7 +199,37 @@ fun Workspace(
         if (newPages != currentPages) changeState.value(newPages)
     }
 
-    Column(modifier = modifier.fillMaxSize()) {
+    fun removeItem(page: HomePage, index: Int) {
+        val item = page.cells.getOrNull(index) ?: return
+        if (item is HomeItem.Widget) {
+            onRemoveWidget(item)
+            return
+        }
+        val currentPages = pagesState.value
+        val newPages = currentPages.map { p ->
+            if (p.id != page.id) p
+            else {
+                val cells = p.cells.toMutableList()
+                if (index in cells.indices) cells[index] = null
+                p.copy(cells = cells)
+            }
+        }
+        if (newPages != currentPages) changeState.value(newPages)
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .then(
+                if (editMode) {
+                    Modifier.pointerInput(editMode) {
+                        detectTapGestures(onTap = { onExitEdit() })
+                    }
+                } else {
+                    Modifier
+                },
+            ),
+    ) {
         Box(
             modifier = Modifier
                 .weight(1f)
@@ -259,6 +301,8 @@ fun Workspace(
                                         showBadges = showBadges,
                                         themedIcons = themedIcons,
                                         hapticsEnabled = hapticsEnabled,
+                                        editMode = editMode,
+                                        onRemove = { removeItem(page, index) },
                                         onOpenApp = onOpenApp,
                                         onLongPressApp = onLongPressApp,
                                         onIconSwipe = onIconSwipe,
@@ -357,6 +401,8 @@ private fun WorkspaceCell(
     showBadges: Boolean,
     themedIcons: Boolean,
     hapticsEnabled: Boolean,
+    editMode: Boolean,
+    onRemove: () -> Unit,
     onOpenApp: (AppInfo) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
@@ -377,97 +423,124 @@ private fun WorkspaceCell(
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 800f),
         label = "tilePress",
     )
+    val jiggle = rememberJiggleRotation(active = editMode, phase = index)
     when (item) {
         is HomeItem.App -> {
             val app = appsByKey[item.ref.key]
             val label = app?.label?.takeIf { it.isNotBlank() } ?: item.ref.packageName
             val badge = app?.let { badges[it.packageName] ?: 0 } ?: 0
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        scaleX = pressScale
-                        scaleY = pressScale
-                    }
-                    .workspaceTileGestures(
-                        key = key,
-                        isFolder = false,
-                        hapticsEnabled = hapticsEnabled,
-                        onTap = { if (app != null) onOpenApp(app) },
-                        onSwipe = { gesture -> if (app != null) onIconSwipe(gesture, app) },
-                        onLongPress = { if (app != null) onLongPressApp(app) },
-                        onPaneDrag = onPaneDrag,
-                        onPaneDragEnd = onPaneDragEnd,
-                        onPressChanged = { pressed.value = it },
-                        onDragStart = onDragStart,
-                        onDragMove = onDragMove,
-                        onDragEnd = onDragEnd,
-                        onDragCancel = onDragCancel,
+            Box(contentAlignment = Alignment.Center) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                            rotationZ = jiggle.value
+                        }
+                        .workspaceTileGestures(
+                            key = key,
+                            isFolder = false,
+                            hapticsEnabled = hapticsEnabled,
+                            onTap = { if (!editMode && app != null) onOpenApp(app) },
+                            onSwipe = { gesture -> if (!editMode && app != null) onIconSwipe(gesture, app) },
+                            onLongPress = { if (!editMode && app != null) onLongPressApp(app) },
+                            onPaneDrag = { if (!editMode) onPaneDrag(it) },
+                            onPaneDragEnd = { d, v -> if (!editMode) onPaneDragEnd(d, v) },
+                            onPressChanged = { pressed.value = it },
+                            onDragStart = onDragStart,
+                            onDragMove = onDragMove,
+                            onDragEnd = onDragEnd,
+                            onDragCancel = onDragCancel,
+                        )
+                        .padding(horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    WorkspaceIcon(
+                        app = app,
+                        label = label,
+                        themedIcons = themedIcons,
+                        badge = badge,
+                        showBadge = showBadges,
                     )
-                    .padding(horizontal = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                WorkspaceIcon(
-                    app = app,
-                    label = label,
-                    themedIcons = themedIcons,
-                    badge = badge,
-                    showBadge = showBadges,
-                )
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ZuppColors.Text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ZuppColors.Text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+                if (editMode) {
+                    RemoveBadge(
+                        onClick = onRemove,
+                        modifier = Modifier.align(Alignment.TopStart).offset(x = 2.dp, y = (-4).dp),
+                    )
+                }
             }
         }
         is HomeItem.Folder -> {
             val label = item.name.ifBlank { "Folder" }
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .graphicsLayer {
-                        scaleX = pressScale
-                        scaleY = pressScale
-                    }
-                    .workspaceTileGestures(
-                        key = key,
-                        isFolder = true,
-                        hapticsEnabled = hapticsEnabled,
-                        onTap = { onOpenFolder(page, item) },
-                        onSwipe = { onFolderSwipe() },
-                        onLongPress = {},
-                        onPaneDrag = onPaneDrag,
-                        onPaneDragEnd = onPaneDragEnd,
-                        onPressChanged = { pressed.value = it },
-                        onDragStart = onDragStart,
-                        onDragMove = onDragMove,
-                        onDragEnd = onDragEnd,
-                        onDragCancel = onDragCancel,
+            Box(contentAlignment = Alignment.Center) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .graphicsLayer {
+                            scaleX = pressScale
+                            scaleY = pressScale
+                            rotationZ = jiggle.value
+                        }
+                        .workspaceTileGestures(
+                            key = key,
+                            isFolder = true,
+                            hapticsEnabled = hapticsEnabled,
+                            onTap = { if (!editMode) onOpenFolder(page, item) },
+                            onSwipe = { if (!editMode) onFolderSwipe() },
+                            onLongPress = {},
+                            onPaneDrag = { if (!editMode) onPaneDrag(it) },
+                            onPaneDragEnd = { d, v -> if (!editMode) onPaneDragEnd(d, v) },
+                            onPressChanged = { pressed.value = it },
+                            onDragStart = onDragStart,
+                            onDragMove = onDragMove,
+                            onDragEnd = onDragEnd,
+                            onDragCancel = onDragCancel,
+                        )
+                        .padding(horizontal = 2.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    FolderPreview(folder = item, appsByKey = appsByKey, themedIcons = themedIcons)
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ZuppColors.Text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.fillMaxWidth(),
                     )
-                    .padding(horizontal = 2.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                FolderPreview(folder = item, appsByKey = appsByKey, themedIcons = themedIcons)
-                Text(
-                    text = label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = ZuppColors.Text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                }
+                if (editMode) {
+                    RemoveBadge(
+                        onClick = onRemove,
+                        modifier = Modifier.align(Alignment.TopStart).offset(x = 2.dp, y = (-4).dp),
+                    )
+                }
             }
         }
         is HomeItem.Widget -> {
-            WidgetCell(item = item, onRemove = { onRemoveWidget(item) })
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                WidgetCell(item = item, editMode = editMode, onRemove = { onRemoveWidget(item) })
+                if (editMode) {
+                    RemoveBadge(
+                        onClick = { onRemoveWidget(item) },
+                        modifier = Modifier.align(Alignment.TopStart).offset(x = 6.dp, y = 6.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -475,6 +548,7 @@ private fun WorkspaceCell(
 @Composable
 private fun WidgetCell(
     item: HomeItem.Widget,
+    editMode: Boolean,
     onRemove: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -562,6 +636,48 @@ private fun WidgetCell(
             },
         )
     }
+}
+
+private val WorkspaceRemoveGray = Color(0xFF8E8E93)
+
+@Composable
+private fun RemoveBadge(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    Box(
+        modifier = modifier
+            .size(26.dp)
+            .clip(CircleShape)
+            .background(WorkspaceRemoveGray)
+            .border(1.5.dp, ZuppColors.Ink, CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = "Remove from home",
+            tint = Color.White,
+            modifier = Modifier.size(14.dp),
+        )
+    }
+}
+
+@Composable
+private fun rememberJiggleRotation(active: Boolean, phase: Int, amplitude: Float = 1.8f): State<Float> {
+    val still = remember { mutableFloatStateOf(0f) }
+    if (!active) return still
+    val transition = rememberInfiniteTransition(label = "jiggle")
+    return transition.animateFloat(
+        initialValue = -amplitude,
+        targetValue = amplitude,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = 140,
+                delayMillis = (phase % 4) * 35,
+                easing = LinearEasing,
+            ),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "jiggleAngle",
+    )
 }
 
 @Composable

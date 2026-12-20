@@ -232,6 +232,7 @@ fun AppRoot(settings: SettingsRepository) {
     // A launcher always opens on the central Home pane (never restore the drawer pane on cold start).
     var pane by remember { mutableStateOf(1) }
     var showHomeMenu by remember { mutableStateOf(false) }
+    var homeEditMode by remember { mutableStateOf(false) }
     var widgetPickerPage by remember { mutableStateOf<Int?>(null) }
     var appPickerPage by remember { mutableStateOf<Int?>(null) }
     var pendingWidget by remember { mutableStateOf<PendingWidget?>(null) }
@@ -289,6 +290,10 @@ fun AppRoot(settings: SettingsRepository) {
     // without that request shows the normal drawer.
     LaunchedEffect(pane, drawerPane) {
         if (pane != drawerPane) pendingDrawerSearch = false
+    }
+    // Home edit mode only applies to home panes (1..pages.size).
+    LaunchedEffect(pane, workspace.pages.size) {
+        if (pane == 0 || pane > workspace.pages.size) homeEditMode = false
     }
 
     fun changeHomeApp() {
@@ -614,7 +619,9 @@ fun AppRoot(settings: SettingsRepository) {
                 contextMenuApp = null
             }
             screen == Screen.HOME && overlay == Overlay.NONE && detailGestureName == null && !showDockEditor -> {
-                if (pane != 1) {
+                if (homeEditMode) {
+                    homeEditMode = false
+                } else if (pane != 1) {
                     pane = 1
                 } else if (bindings[GestureId.HOME_PRESS] != null) {
                     hapticTick()
@@ -643,6 +650,7 @@ fun AppRoot(settings: SettingsRepository) {
     BackHandler(
         enabled = overlay != Overlay.NONE || showDockEditor || detailGesture != null ||
             openFolder != null || showHomeMenu || contextMenuApp != null ||
+            homeEditMode ||
             screen != Screen.HOME || pane != 1,
     ) {
         when {
@@ -652,6 +660,7 @@ fun AppRoot(settings: SettingsRepository) {
             overlay != Overlay.NONE -> overlay = Overlay.NONE
             showDockEditor -> showDockEditor = false
             detailGesture != null -> detailGestureName = null
+            homeEditMode -> homeEditMode = false
             screen == Screen.PRACTICE -> screen = practiceFrom
             screen == Screen.ONBOARDING -> {
                 if (onboardingFromSettings) {
@@ -810,6 +819,8 @@ fun AppRoot(settings: SettingsRepository) {
                     groupOrder = groupOrder,
                     hiddenSections = hiddenSections,
                     pane = pane,
+                    homeEditMode = homeEditMode,
+                    onExitHomeEdit = { homeEditMode = false },
                     gridCols = workspace.cols,
                     gridRows = workspace.rows,
                     onPaneChange = { target -> pane = target.coerceIn(0, workspace.pages.size + 1) },
@@ -993,6 +1004,7 @@ fun AppRoot(settings: SettingsRepository) {
                 },
                 onAddWidget = { widgetPickerPage = menuPage },
                 onAddApps = { appPickerPage = menuPage },
+                onEditHome = { homeEditMode = true },
             )
         }
 

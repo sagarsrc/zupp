@@ -121,6 +121,8 @@ fun HomeScreen(
     groupOrder: List<String>,
     hiddenSections: Set<String>,
     pane: Int,
+    homeEditMode: Boolean,
+    onExitHomeEdit: () -> Unit,
     gridCols: Int,
     gridRows: Int,
     onPaneChange: (Int) -> Unit,
@@ -439,6 +441,8 @@ fun HomeScreen(
                                             pageIndex = pageIndex,
                                             gridCols = gridCols,
                                             gridRows = gridRows,
+                                            editMode = homeEditMode && pane == pageIndex + 1,
+                                            onExitEdit = onExitHomeEdit,
                                             onPageIndexChange = {},
                                             onOpenApp = onOpenApp,
                                             onLongPressApp = onLongPressApp,
@@ -460,6 +464,34 @@ fun HomeScreen(
                                         .align(Alignment.TopEnd)
                                         .padding(top = 14.dp, end = 20.dp),
                                 )
+                                if (homeEditMode && pane == pageIndex + 1) {
+                                    Column(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 14.dp, end = 84.dp),
+                                        horizontalAlignment = Alignment.End,
+                                    ) {
+                                        Text(
+                                            text = "Done",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = ZuppColors.Ink,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(ZuppColors.Accent)
+                                                .clickable(onClick = onExitHomeEdit)
+                                                .padding(horizontal = 18.dp, vertical = 9.dp),
+                                        )
+                                        Spacer(Modifier.height(6.dp))
+                                        Text(
+                                            text = "Tap × to remove · hold & drag to move",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = ZuppColors.Muted,
+                                            textAlign = TextAlign.End,
+                                            maxLines = 2,
+                                            modifier = Modifier.width(170.dp),
+                                        )
+                                    }
+                                }
                             }
                         }
                         // Last slot: App Drawer (right extreme pane, iPhone-style page strip).
