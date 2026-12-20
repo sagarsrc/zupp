@@ -650,6 +650,7 @@ fun AppRoot(settings: SettingsRepository) {
                             apps = apps,
                             usage = appUsage,
                             isCurrentPane = isCurrentPane,
+                            fallbackKeys = dockApps.map { it.key },
                             badges = badges,
                             showBadges = showBadges,
                             themedIcons = themedIcons,

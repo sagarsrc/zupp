@@ -98,7 +98,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 private val DrawerTileCorner = RoundedCornerShape(18.dp)
-private const val TOP_APPS_LIMIT = 8
+private const val TOP_APPS_LIMIT = 4
 
 /** One row in the flattened grid model: either a letter header or an app cell. */
 private sealed interface DrawerItem {
@@ -164,6 +164,7 @@ fun AppDrawer(
     apps: List<AppInfo>,
     usage: Map<String, AppUsage>,
     isCurrentPane: Boolean,
+    fallbackKeys: List<String>,
     badges: Map<String, Int>,
     showBadges: Boolean,
     themedIcons: Boolean,
@@ -178,10 +179,23 @@ fun AppDrawer(
     val snapshot = apps.toList()
     val index = remember(snapshot) { buildIndex(snapshot) }
     // Mixed LRU + most-used ranking, recomputed when usage changes and when the drawer opens.
-    val topApps = remember(snapshot, usage, isCurrentPane) {
+    // Always a full row of 4: unused slots are filled with dock apps, then the start of the A–Z list.
+    val topApps = remember(snapshot, usage, isCurrentPane, fallbackKeys) {
         val byKey = snapshot.associateBy { it.key }
-        AppRanking.rank(snapshot.map { it.key }, usage, System.currentTimeMillis(), TOP_APPS_LIMIT)
-            .mapNotNull { byKey[it] }
+        val picked = LinkedHashSet<String>()
+        AppRanking.rank(
+            keys = snapshot.map { it.key },
+            usage = usage,
+            nowMs = System.currentTimeMillis(),
+            limit = TOP_APPS_LIMIT,
+        ).forEach { key -> if (key in byKey) picked += key }
+        fallbackKeys.forEach { key ->
+            if (picked.size < TOP_APPS_LIMIT && key in byKey) picked += key
+        }
+        snapshot.forEach { app ->
+            if (picked.size < TOP_APPS_LIMIT) picked += app.key
+        }
+        picked.take(TOP_APPS_LIMIT).mapNotNull { byKey[it] }
     }
     val displayItems = remember(index, topApps) {
         if (topApps.isEmpty()) {
