@@ -1,5 +1,6 @@
 package com.zupp.gestures.ui.drawer
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -45,10 +46,13 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.rememberCoroutineScope
@@ -66,7 +70,9 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
@@ -85,6 +91,7 @@ import com.zupp.gestures.ui.components.SectionLabel
 import com.zupp.gestures.ui.components.ZuppDivider
 import com.zupp.gestures.ui.home.PaneGear
 import com.zupp.gestures.ui.theme.ZuppColors
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -100,6 +107,8 @@ private data class DrawerIndex(
     val items: List<DrawerItem>,
     val letters: List<String>,
     val headerIndex: Map<String, Int>,
+    /** Section letter for every item index (headers and apps) — drives the scroll hint. */
+    val letterAtItem: List<String>,
 )
 
 private fun displayLabel(app: AppInfo): String =
@@ -121,13 +130,23 @@ private fun buildIndex(apps: List<AppInfo>): DrawerIndex {
         .toSortedMap(comparator)
 
     val items = ArrayList<DrawerItem>()
+    val letterAtItem = ArrayList<String>()
     val headerIndex = LinkedHashMap<String, Int>()
     grouped.forEach { (letter, list) ->
         headerIndex[letter] = items.size
         items += DrawerItem.Header(letter)
-        list.sortedBy { displayLabel(it).lowercase() }.forEach { items += DrawerItem.App(it) }
+        letterAtItem += letter
+        list.sortedBy { displayLabel(it).lowercase() }.forEach {
+            items += DrawerItem.App(it)
+            letterAtItem += letter
+        }
     }
-    return DrawerIndex(items = items, letters = headerIndex.keys.toList(), headerIndex = headerIndex)
+    return DrawerIndex(
+        items = items,
+        letters = headerIndex.keys.toList(),
+        headerIndex = headerIndex,
+        letterAtItem = letterAtItem,
+    )
 }
 
 /**
@@ -154,6 +173,29 @@ fun AppDrawer(
     val badgeMap = remember(badges) { badges.toMap() }
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
+    // Letter currently at the top of the grid (for the scroll hint while browsing).
+    val currentLetter by remember(index, gridState) {
+        derivedStateOf {
+            val i = gridState.firstVisibleItemIndex
+            index.letterAtItem.getOrNull(i.coerceIn(0, (index.letterAtItem.size - 1).coerceAtLeast(0)))
+        }
+    }
+    var railActive by remember(index) { mutableStateOf<String?>(null) }
+    var scrollBubble by remember(index) { mutableStateOf<String?>(null) }
+    LaunchedEffect(currentLetter, gridState.isScrollInProgress, railActive) {
+        if (railActive != null) {
+            scrollBubble = null
+            return@LaunchedEffect
+        }
+        if (gridState.isScrollInProgress) {
+            scrollBubble = currentLetter
+        } else {
+            delay(450)
+            if (!gridState.isScrollInProgress && railActive == null) scrollBubble = null
+        }
+    }
+    val bubbleLetter = railActive ?: scrollBubble
     val dragLatest by rememberUpdatedState(onPaneDrag)
     val dragEndLatest by rememberUpdatedState(onPaneDragEnd)
     val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
@@ -291,10 +333,13 @@ fun AppDrawer(
                         if (index.letters.size > 1) {
                             AlphabetRail(
                                 letters = index.letters,
+                                currentLetter = currentLetter,
+                                onActiveChange = { railActive = it },
                                 onJump = { letter ->
                                     index.headerIndex[letter]?.let { target ->
                                         scope.launch {
-                                            gridState.animateScrollToItem(target)
+                                            // Immediate while scrubbing; no queued animations.
+                                            gridState.scrollToItem(target)
                                         }
                                     }
                                 },
@@ -302,6 +347,17 @@ fun AppDrawer(
                                     .align(Alignment.CenterEnd)
                                     .fillMaxHeight()
                                     .padding(vertical = 8.dp),
+                            )
+                        }
+
+                        // Big letter hint while scrolling or scrubbing the alphabet rail.
+                        val hint = bubbleLetter
+                        if (hint != null) {
+                            ScrollLetterHint(
+                                letter = hint,
+                                modifier = Modifier
+                                    .align(Alignment.CenterEnd)
+                                    .padding(end = 52.dp),
                             )
                         }
                     }
@@ -471,13 +527,49 @@ private fun DrawerAppIcon(
 }
 
 @Composable
+private fun ScrollLetterHint(
+    letter: String,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(60.dp)
+            .clip(RoundedCornerShape(20.dp))
+            .background(ZuppColors.PanelHi)
+            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(20.dp))
+            .semantics {
+                contentDescription = "Section $letter"
+                liveRegion = LiveRegionMode.Polite
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = letter,
+            style = MaterialTheme.typography.headlineSmall,
+            fontWeight = FontWeight.Bold,
+            color = ZuppColors.Accent,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
 private fun AlphabetRail(
     letters: List<String>,
+    currentLetter: String?,
+    onActiveChange: (String?) -> Unit,
     onJump: (String) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val jump by rememberUpdatedState(onJump)
+    val activeChange by rememberUpdatedState(onActiveChange)
+    val view = LocalView.current
     var active by remember(letters) { mutableStateOf<String?>(null) }
+    fun setActive(letter: String?) {
+        if (active == letter) return
+        active = letter
+        activeChange(letter)
+    }
     Box(
         modifier = modifier
             .width(40.dp)
@@ -498,22 +590,33 @@ private fun AlphabetRail(
                         return letters[index]
                     }
                     var current = pick(down.position.y)
-                    active = current
+                    setActive(current)
                     jump(current)
-                    down.consume()
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id }
-                        if (change == null || !change.pressed) break
-                        val next = pick(change.position.y)
-                        if (next != current) {
-                            current = next
-                            active = next
-                            jump(next)
-                        }
-                        change.consume()
+                    try {
+                        view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                    } catch (_: RuntimeException) {
                     }
-                    active = null
+                    down.consume()
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id }
+                            if (change == null || !change.pressed) break
+                            val next = pick(change.position.y)
+                            if (next != current) {
+                                current = next
+                                setActive(next)
+                                jump(next)
+                                try {
+                                    view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                                } catch (_: RuntimeException) {
+                                }
+                            }
+                            change.consume()
+                        }
+                    } finally {
+                        setActive(null)
+                    }
                 }
             },
     ) {
@@ -524,10 +627,16 @@ private fun AlphabetRail(
         ) {
             letters.forEach { letter ->
                 val isActive = letter == active
+                val isCurrent = letter == currentLetter
                 Text(
                     text = letter,
                     style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
-                    color = if (isActive) ZuppColors.OnAccent else ZuppColors.Muted,
+                    fontWeight = if (isActive || isCurrent) FontWeight.Bold else FontWeight.Normal,
+                    color = when {
+                        isActive -> ZuppColors.OnAccent
+                        isCurrent -> ZuppColors.Accent
+                        else -> ZuppColors.Muted
+                    },
                     maxLines = 1,
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -538,5 +647,3 @@ private fun AlphabetRail(
         }
     }
 }
-
-
