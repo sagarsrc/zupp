@@ -88,16 +88,17 @@ object StockLayouts {
 
     private val categories = listOf(
         Category(
-            "AI & Agents",
+            "Agents",
             listOf(
-                "chatgpt", "openai", "kimi", "moonshot", "claude", "anthropic", "gemini", "paseo",
-                "termius", "tailscale", "copilot", "perplexity", "grok", "deepseek",
+                "chatgpt", "openai", "claude", "anthropic", "gemini", "kimi", "moonshot",
+                "paseo", "termius", "tailscale", "copilot", "perplexity", "grok",
+                "deepseek", "granola",
             ),
         ),
         Category(
             "Communication",
             listOf(
-                "whatsapp", "w4b", "messages", "messaging", "dialer", "phone", "telegram",
+                "whatsapp", "w4b", "messages", "messaging", "dialer", "telegram",
                 "signal", "truecaller", "zoom", "meet", "skype",
             ),
         ),
@@ -105,45 +106,58 @@ object StockLayouts {
             "Social",
             listOf(
                 "instagram", "snapchat", "twitter", "facebook", "linkedin", "reddit",
-                "threads", "discord", "x ",
+                "threads", "discord",
             ),
         ),
         Category(
-            "Media",
+            "Entertainment",
             listOf(
                 "spotify", "youtube", "netflix", "prime video", "hotstar", "gallery", "photos",
                 "audible", "podcast", "music", "vlc", "mx player", "soundcloud", "twitch",
-                "jiohotstar",
+                "jiohotstar", "google tv", "sony liv", "zee5", "jiocinema", "play games",
+            ),
+        ),
+        Category(
+            "Food",
+            listOf(
+                "swiggy", "zomato", "dominos", "pizza hut", "pizzahut", "kfc", "mcdonald",
+                "burger", "starbucks", "bigbasket", "blinkit", "zepto", "instamart",
+                "dunzo", "eatfit", "faasos", "licious", "country delight", "milkbasket",
+                "grocery", "dmart",
+            ),
+        ),
+        Category(
+            "Travel",
+            listOf(
+                "uber", "ola", "rapido", "airbnb", "booking", "makemytrip", "irctc",
+                "redbus", "indigo", "goibibo", "yatra", "ixigo", "maps", "flight",
+                "hotel", "railway", "digiyatra",
+            ),
+        ),
+        Category(
+            "Shopping",
+            listOf(
+                "amazon", "flipkart", "myntra", "ajio", "meesho", "nykaa", "tatacliq",
+                "croma", "decathlon", "lenskart", "snapdeal", "tata neu", "dmart",
+                "reliance", "jiomart",
+            ),
+        ),
+        Category(
+            "Payments",
+            listOf(
+                "paytm", "phonepe", "gpay", "google pay", "paisa", "wallet", "hdfc",
+                "icici", "sbi", "axis", "dreamplug", "upi", "npci", "bhim",
+                "bank", "groww", "zerodha", "kite", "kotak", "navi", "slice", "amex",
+                "paypal", "indmoney", "upstox", "mobikwik", "freecharge", "jupiter",
+                "fi money", "postpe", "bajaj", "money", "pay",
             ),
         ),
         Category(
             "Productivity",
             listOf(
                 "slack", "gmail", "files", "docs", "drive", "calendar", "notes", "keep",
-                "sheets", "slides", "teams", "notion", "todoist", "github", "jira", "office",
-                "word", "excel", "powerpoint", "outlook", "passwords",
-            ),
-        ),
-        Category(
-            "Shopping",
-            listOf(
-                "amazon", "flipkart", "myntra", "ajio", "blinkit", "zepto", "bigbasket",
-                "meesho", "nykaa", "tatacliq", "croma", "decathlon", "lenskart", "instamart",
-            ),
-        ),
-        Category(
-            "Payments",
-            listOf(
-                "paytm", "phonepe", "gpay", "google pay", "hdfc", "icici", "sbi", "axis",
-                "cred", "upi", "bhim", "bank", "groww", "zerodha", "navi", "slice", "kotak",
-                "amex", "paypal", "indmoney", "upstox",
-            ),
-        ),
-        Category(
-            "Food & Travel",
-            listOf(
-                "swiggy", "zomato", "dominos", "uber", "ola", "rapido", "airbnb", "booking",
-                "makemytrip", "irctc", "redbus", "indigo", "goibibo", "yatra", "ixigo",
+                "sheets", "slides", "teams", "notion", "todoist", "github", "jira",
+                "office", "word", "excel", "powerpoint", "outlook", "passwords",
             ),
         ),
         Category(
@@ -151,18 +165,12 @@ object StockLayouts {
             listOf("health", "fitbit", "strava", "fitness", "cult", "practo", "1mg", "apollo"),
         ),
         Category(
-            "Games",
-            listOf(
-                "chess", "ludo", "candy", "pubg", "bgmi", "minecraft", "clash", "subway",
-                "temple", "solitaire", "carrom", "8 ball", "game", "garena", "free fire",
-            ),
-        ),
-        Category(
             "Utilities",
             listOf(
                 "calculator", "clock", "settings", "recorder", "compass", "flashlight",
-                "weather", "translate", "scanner", "authenticator", "bitwarden", "aliasvault",
-                "authy", "shizuku", "termux", "contacts", "chrome", "camera",
+                "weather", "translate", "scanner", "authenticator", "bitwarden",
+                "aliasvault", "authy", "shizuku", "termux", "contacts", "chrome",
+                "camera", "play store",
             ),
         ),
     )
@@ -172,6 +180,12 @@ object StockLayouts {
     data class AppGroup(val id: String, val name: String, val apps: List<AppInfo>)
 
     private fun categoryFor(app: AppInfo): String {
+        // X (formerly Twitter) is matched exactly; a bare "x " keyword matched labels like "Netflix ".
+        if (app.label.trim().equals("x", ignoreCase = true) ||
+            app.packageName == "com.twitter.android"
+        ) {
+            return "Social"
+        }
         val haystack = (app.label + " " + app.packageName).lowercase()
         for (category in categories) {
             if (category.keywords.any { haystack.contains(it) }) return category.name

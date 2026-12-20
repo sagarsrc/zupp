@@ -634,7 +634,6 @@ fun AppRoot(settings: SettingsRepository) {
                     drawerContent = { onDrag, onDragEnd ->
                         AppDrawer(
                             apps = apps,
-                            recents = recents,
                             badges = badges,
                             showBadges = showBadges,
                             themedIcons = themedIcons,

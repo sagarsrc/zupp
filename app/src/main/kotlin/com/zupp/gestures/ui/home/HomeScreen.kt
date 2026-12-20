@@ -4,6 +4,9 @@ package com.zupp.gestures.ui.home
 import android.text.format.DateFormat
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -398,54 +401,64 @@ fun HomeScreen(
                 }
             }
 
-            Box(
-                modifier = Modifier.fillMaxWidth().height(40.dp),
-                contentAlignment = Alignment.Center,
+            // Bottom chrome (indicator + quick-launch dock) lives on the Groups/Home panes only;
+            // the App Drawer pane is a pure A–Z list and gets the full height.
+            AnimatedVisibility(
+                visible = pane <= pages.size,
+                enter = fadeIn(tween(160)) + expandVertically(tween(180)),
+                exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
             ) {
-                if (pane in 1..pages.size) {
-                    PaneIndicator(
-                        pane = pane,
-                        pageCount = pages.size,
-                        onPaneChange = onPaneChange,
-                        onAddPane = onAddPane,
-                        onRemovePane = onRemovePane,
-                        draggingState = motionState,
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(4.dp))
-            if (state.dockVisible) {
-                HomeDock(state, onOpenApp, onEditDock, onIconSwipe)
-            } else {
-                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Row(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .background(ZuppColors.PanelHi)
-                            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
-                            .clickable(onClick = onOpenDrawer)
-                            .padding(horizontal = 20.dp, vertical = 12.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Box(
+                        modifier = Modifier.fillMaxWidth().height(40.dp),
+                        contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.GridView,
-                            contentDescription = null,
-                            tint = ZuppColors.Text,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Text("Open apps", style = MaterialTheme.typography.labelLarge, color = ZuppColors.Text)
+                        if (pane in 1..pages.size) {
+                            PaneIndicator(
+                                pane = pane,
+                                pageCount = pages.size,
+                                onPaneChange = onPaneChange,
+                                onAddPane = onAddPane,
+                                onRemovePane = onRemovePane,
+                                draggingState = motionState,
+                            )
+                        }
                     }
-                    Spacer(Modifier.height(8.dp))
-                    Text(
-                        text = "Dock hidden · turn it on in Settings",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ZuppColors.Muted,
-                    )
+
+                    Spacer(Modifier.height(4.dp))
+                    if (state.dockVisible) {
+                        HomeDock(state, onOpenApp, onEditDock, onIconSwipe)
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(ZuppColors.PanelHi)
+                                    .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
+                                    .clickable(onClick = onOpenDrawer)
+                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.GridView,
+                                    contentDescription = null,
+                                    tint = ZuppColors.Text,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Text("Open apps", style = MaterialTheme.typography.labelLarge, color = ZuppColors.Text)
+                            }
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "Dock hidden · turn it on in Settings",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ZuppColors.Muted,
+                            )
+                        }
+                    }
+                }
                 }
             }
-        }
 
         // Floating gear: fades out while the strip moves so it never sits on sliding content.
         FloatingGear(motionState = motionState, onClick = currentSettings)

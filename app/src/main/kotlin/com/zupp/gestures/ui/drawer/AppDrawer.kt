@@ -57,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.CustomAccessibilityAction
@@ -133,7 +134,6 @@ private fun buildIndex(apps: List<AppInfo>): DrawerIndex {
 @Composable
 fun AppDrawer(
     apps: List<AppInfo>,
-    recents: List<AppInfo>,
     badges: Map<String, Int>,
     showBadges: Boolean,
     themedIcons: Boolean,
@@ -146,9 +146,7 @@ fun AppDrawer(
 ) {
     val snapshot = apps.toList()
     val index = remember(snapshot) { buildIndex(snapshot) }
-    val recentApps = remember(recents) { recents.distinctBy { it.key }.take(4) }
     val badgeMap = remember(badges) { badges.toMap() }
-    val recentsOffset = if (recentApps.isNotEmpty()) 1 else 0
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val dragLatest by rememberUpdatedState(onPaneDrag)
@@ -170,7 +168,12 @@ fun AppDrawer(
                     var ended = false
                     try {
                         while (true) {
-                            val event = awaitPointerEvent()
+                            // Once horizontal tracking starts, consume in the Initial pass so the
+                            // LazyVerticalGrid underneath never receives drag frames (prevents
+                            // grid micro-scroll flicker while holding mid-swipe).
+                            val event = awaitPointerEvent(
+                                if (tracking) PointerEventPass.Initial else PointerEventPass.Main,
+                            )
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             val dx = change.position.x - down.position.x
                             val dy = change.position.y - down.position.y
@@ -236,21 +239,6 @@ fun AppDrawer(
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
-                            if (recentApps.isNotEmpty()) {
-                                item(
-                                    key = "recents",
-                                    span = { GridItemSpan(maxLineSpan) },
-                                ) {
-                                    RecentsHeader(
-                                        recents = recentApps,
-                                        badges = badgeMap,
-                                        showBadges = showBadges,
-                                        themedIcons = themedIcons,
-                                        onOpenApp = onOpenApp,
-                                        onLongPressApp = onLongPressApp,
-                                    )
-                                }
-                            }
                             items(
                                 items = index.items,
                                 key = { item ->
@@ -289,7 +277,7 @@ fun AppDrawer(
                                 onJump = { letter ->
                                     index.headerIndex[letter]?.let { target ->
                                         scope.launch {
-                                            gridState.animateScrollToItem(target + recentsOffset)
+                                            gridState.animateScrollToItem(target)
                                         }
                                     }
                                 },
@@ -342,97 +330,6 @@ private fun SearchPill(
             text = "Search apps",
             style = MaterialTheme.typography.bodyMedium,
             color = ZuppColors.Muted,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
-    }
-}
-
-@Composable
-private fun RecentsHeader(
-    recents: List<AppInfo>,
-    badges: Map<String, Int>,
-    showBadges: Boolean,
-    themedIcons: Boolean,
-    onOpenApp: (AppInfo) -> Unit,
-    onLongPressApp: (AppInfo) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    // Stock-style suggested row: four suggested apps in one row above a divider, then A–Z.
-    Column(modifier = modifier.padding(bottom = 4.dp)) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 4.dp, bottom = 2.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            recents.take(4).forEach { app ->
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    DrawerRecentTile(
-                        app = app,
-                        showBadge = showBadges && (badges[app.packageName] ?: 0) > 0,
-                        themedIcons = themedIcons,
-                        onOpenApp = onOpenApp,
-                        onLongPressApp = onLongPressApp,
-                    )
-                }
-            }
-            repeat((4 - recents.size.coerceAtMost(4)).coerceAtLeast(0)) {
-                Spacer(Modifier.weight(1f))
-            }
-        }
-        ZuppDivider(Modifier.padding(top = 8.dp, bottom = 4.dp))
-    }
-}
-
-@Composable
-private fun DrawerRecentTile(
-    app: AppInfo,
-    showBadge: Boolean,
-    themedIcons: Boolean,
-    onOpenApp: (AppInfo) -> Unit,
-    onLongPressApp: (AppInfo) -> Unit,
-    modifier: Modifier = Modifier,
-) {
-    val label = displayLabel(app)
-    val recentInteraction = remember { MutableInteractionSource() }
-    val recentPressed by recentInteraction.collectIsPressedAsState()
-    val recentScale by animateFloatAsState(
-        targetValue = if (recentPressed) 0.90f else 1f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = 800f),
-        label = "recentCellPress",
-    )
-    Column(
-        modifier = modifier
-            .width(64.dp)
-            .graphicsLayer { scaleX = recentScale; scaleY = recentScale }
-            .clip(RoundedCornerShape(14.dp))
-            .combinedClickable(
-                interactionSource = recentInteraction,
-                indication = null,
-                onClickLabel = "Open $label",
-                onLongClickLabel = "App options for $label",
-                onClick = { onOpenApp(app) },
-                onLongClick = { onLongPressApp(app) },
-            )
-            .padding(vertical = 4.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        DrawerAppIcon(
-            app = app,
-            label = label,
-            themedIcons = themedIcons,
-            showBadge = showBadge,
-            size = 44.dp,
-            corner = 14.dp,
-            fontSize = 17.sp,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
-            color = ZuppColors.Text,
-            textAlign = TextAlign.Center,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
         )

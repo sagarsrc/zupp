@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -31,16 +33,17 @@ import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import kotlin.math.abs
 import androidx.compose.runtime.getValue
@@ -50,6 +53,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.Role
@@ -58,6 +62,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+
+
 import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.data.StockLayouts
 import com.zupp.gestures.ui.components.GlassCard
@@ -115,7 +123,9 @@ fun AppLibraryPage(
                     var ended = false
                     try {
                         while (true) {
-                            val event = awaitPointerEvent()
+                            val event = awaitPointerEvent(
+                                if (tracking) PointerEventPass.Initial else PointerEventPass.Main,
+                            )
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
                             val dx = change.position.x - down.position.x
                             val dy = change.position.y - down.position.y
@@ -207,56 +217,94 @@ fun AppLibraryPage(
         }
     }
 
-    // ---- Section sheet: apps in the group; long-press an app to move it to another section ----
+    // ---- Section overlay (centered modal card): apps in the group; long-press to move ----
     if (openGroup != null) {
         var moveTarget by remember(openGroup.name) { mutableStateOf<AppInfo?>(null) }
-        ModalBottomSheet(
+        Dialog(
             onDismissRequest = { openGroupName = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = ZuppColors.Panel,
-            contentColor = ZuppColors.Text,
+            properties = DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false,
+            ),
         ) {
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)) {
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color(0x99000000))
+                    .clickable(
+                        interactionSource = remember { MutableInteractionSource() },
+                        indication = null,
+                        onClick = { openGroupName = null },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                GlassCard(
+                    modifier = Modifier
+                        .fillMaxWidth(0.92f)
+                        .heightIn(max = 600.dp)
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = {},
+                        ),
+                    contentPadding = PaddingValues(0.dp),
+                    shape = RoundedCornerShape(28.dp),
                 ) {
-                    Column(Modifier.weight(1f)) {
-                        Text(openGroup.name, style = MaterialTheme.typography.headlineSmall, color = ZuppColors.Text)
-                        Text(
-                            text = (if (openGroup.apps.size == 1) "1 app" else "${openGroup.apps.size} apps") +
-                                " · long-press an app to move it to another section",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ZuppColors.Muted,
-                        )
-                    }
-                }
-                if (openGroup.apps.isEmpty()) {
-                    Text(
-                        text = "No apps in this section yet. Open another section, long-press an app and move it here.",
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 16.dp),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = ZuppColors.Muted,
-                    )
-                } else {
-                    LazyVerticalGrid(
-                        columns = GridCells.Fixed(4),
-                        modifier = Modifier.fillMaxWidth().heightIn(max = 520.dp),
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 8.dp, top = 18.dp, bottom = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        items(openGroup.apps, key = { it.key }) { app ->
-                            LibraryAppCell(
-                                app = app,
-                                themedIcons = themedIcons,
-                                onClick = { onOpenApp(app) },
-                                onLongClick = { moveTarget = app },
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                openGroup.name,
+                                style = MaterialTheme.typography.titleLarge,
+                                color = ZuppColors.Text,
+                            )
+                            Text(
+                                text = (if (openGroup.apps.size == 1) "1 app" else "${openGroup.apps.size} apps") +
+                                    " · long-press an app to move it",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ZuppColors.Muted,
+                                maxLines = 2,
+                            )
+                        }
+                        IconButton(onClick = { openGroupName = null }) {
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Close ${openGroup.name}",
+                                tint = ZuppColors.Text,
                             )
                         }
                     }
+                    if (openGroup.apps.isEmpty()) {
+                        Text(
+                            text = "No apps in this section yet. Open another section, long-press an app and move it here.",
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).padding(bottom = 20.dp),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = ZuppColors.Muted,
+                        )
+                    } else {
+                        LazyVerticalGrid(
+                            columns = GridCells.Fixed(4),
+                            modifier = Modifier.fillMaxWidth().heightIn(max = 480.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            items(openGroup.apps, key = { it.key }) { app ->
+                                LibraryAppCell(
+                                    app = app,
+                                    themedIcons = themedIcons,
+                                    onClick = { onOpenApp(app) },
+                                    onLongClick = { moveTarget = app },
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(14.dp))
+                    }
                 }
-                Spacer(Modifier.height(20.dp))
             }
         }
 
