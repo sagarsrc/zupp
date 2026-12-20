@@ -24,6 +24,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
@@ -202,6 +204,17 @@ fun AppDrawer(
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var editMode by remember { mutableStateOf(false) }
+    // Pressing Back while the keyboard is shown is consumed by the IME; close search in the
+    // same gesture so leaving search never needs three Back presses.
+    val imeVisible = WindowInsets.isImeVisible
+    var wasImeVisible by remember { mutableStateOf(false) }
+    var keepSearchOnImeHide by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) {
+        if (wasImeVisible && !imeVisible && searchActive) {
+            if (keepSearchOnImeHide) keepSearchOnImeHide = false else searchActive = false
+        }
+        wasImeVisible = imeVisible
+    }
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val trimmedQuery = searchQuery.trim()
@@ -497,6 +510,7 @@ fun AppDrawer(
                                     cursorBrush = SolidColor(ZuppColors.Accent),
                                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                                     keyboardActions = KeyboardActions(onSearch = {
+                                        keepSearchOnImeHide = true
                                         try {
                                             keyboard?.hide()
                                         } catch (_: RuntimeException) {

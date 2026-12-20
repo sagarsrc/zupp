@@ -27,6 +27,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -158,6 +160,15 @@ fun AppLibraryPage(
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     val searchFocus = remember { FocusRequester() }
+    val imeVisible = WindowInsets.isImeVisible
+    var wasImeVisible by remember { mutableStateOf(false) }
+    var keepSearchOnImeHide by remember { mutableStateOf(false) }
+    LaunchedEffect(imeVisible) {
+        if (wasImeVisible && !imeVisible && searchActive) {
+            if (keepSearchOnImeHide) keepSearchOnImeHide = false else searchActive = false
+        }
+        wasImeVisible = imeVisible
+    }
     val keyboard = LocalSoftwareKeyboardController.current
     var showAddSection by remember { mutableStateOf(false) }
     var showResetConfirm by remember { mutableStateOf(false) }
@@ -410,6 +421,7 @@ fun AppLibraryPage(
                             cursorBrush = SolidColor(ZuppColors.Accent),
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                             keyboardActions = KeyboardActions(onSearch = {
+                                keepSearchOnImeHide = true
                                 try {
                                     keyboard?.hide()
                                 } catch (_: RuntimeException) {
