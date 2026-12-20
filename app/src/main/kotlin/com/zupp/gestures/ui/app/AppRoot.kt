@@ -346,10 +346,8 @@ fun AppRoot(settings: SettingsRepository) {
     /** Runs the action bound to [gesture] and always tells the user what happened. */
     fun executeGesture(gesture: GestureId): Boolean {
         val action = bindings[gesture]
-        if (action == null) {
-            notify("${gesture.title} isn't set", actionLabel = "Assign") { openGestureBinding(gesture) }
-            return false
-        }
+        // Unbound gesture: skip silently (no snackbar/popover).
+        if (action == null) return false
         val ok = executor.execute(action)
         // Success needs no snackbar: launching an app, opening an overlay or a system action is
         // its own visible confirmation (and a snackbar would cover the drawer/dock).
