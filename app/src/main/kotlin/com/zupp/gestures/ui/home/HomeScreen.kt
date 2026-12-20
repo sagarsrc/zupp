@@ -2,6 +2,7 @@ package com.zupp.gestures.ui.home
 
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -209,14 +210,10 @@ fun HomeScreen(
                 targetState = pane,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 transitionSpec = {
+                    // One pane slides in over the stationary previous pane (no double motion).
                     val forward = targetState > initialState
-                    if (forward) {
-                        (slideInHorizontally(tween(220)) { it / 4 } + fadeIn(tween(180))) togetherWith
-                            (slideOutHorizontally(tween(220)) { -it / 4 } + fadeOut(tween(140)))
-                    } else {
-                        (slideInHorizontally(tween(220)) { -it / 4 } + fadeIn(tween(180))) togetherWith
-                            (slideOutHorizontally(tween(220)) { it / 4 } + fadeOut(tween(140)))
-                    }
+                    val enter = slideInHorizontally(tween(220)) { width -> if (forward) width else -width }
+                    enter togetherWith ExitTransition.KeepUntilTransitionsFinished
                 },
                 label = "homePane",
             ) { currentPane ->

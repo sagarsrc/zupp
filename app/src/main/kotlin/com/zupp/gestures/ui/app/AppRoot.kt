@@ -8,6 +8,7 @@ import android.provider.Settings
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -574,11 +575,12 @@ fun AppRoot(settings: SettingsRepository) {
                 AnimatedContent(
                     targetState = pane >= drawerPane,
                     transitionSpec = {
-                        if (targetState) {
-                            slideInHorizontally(tween(260)) { it } togetherWith fadeOut(tween(160))
-                        } else {
-                            fadeIn(tween(200)) togetherWith slideOutHorizontally(tween(260)) { it }
+                        // Single moving pane: drawer slides in from the right; Home slides in
+                        // from the left when leaving the drawer. Previous pane stays still.
+                        val enter = slideInHorizontally(tween(240)) { width ->
+                            if (targetState) width else -width
                         }
+                        enter togetherWith ExitTransition.KeepUntilTransitionsFinished
                     },
                     label = "homeDrawerPane",
                 ) { showDrawer ->

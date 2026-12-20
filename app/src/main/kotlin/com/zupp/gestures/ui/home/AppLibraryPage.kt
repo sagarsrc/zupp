@@ -95,10 +95,9 @@ fun AppLibraryPage(
     var editMode by remember { mutableStateOf(false) }
     var showAddSection by remember { mutableStateOf(false) }
     var removeCandidate by remember { mutableStateOf<StockLayouts.AppGroup?>(null) }
-    // Swipe left anywhere on the Groups pane (cards included) to slide back to Home.
+    // Swipe left anywhere on the Groups pane (cards included) to go back to Home. Crossing a
+    // small horizontal threshold immediately plays the shared slide transition (no black reveal).
     val goHomeLatest by rememberUpdatedState(onGoHome)
-    val dragX = remember { mutableStateOf(0f) }
-    val goHomePx = with(LocalDensity.current) { 56.dp.toPx() }
 
     val openGroup = openGroupName?.let { name -> groups.firstOrNull { it.name == name } }
 
@@ -106,11 +105,11 @@ fun AppLibraryPage(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 20.dp)
-            .graphicsLayer { translationX = dragX.value * 0.35f }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     val slop = viewConfiguration.touchSlop
+                    val trigger = 24.dp.toPx()
                     var tracking = false
                     while (true) {
                         val event = awaitPointerEvent()
@@ -120,22 +119,20 @@ fun AppLibraryPage(
                         if (!tracking) {
                             if (dx < -slop && abs(dx) > abs(dy) * 1.5f) {
                                 tracking = true
-                            } else if (abs(dy) > slop) {
+                            } else if (abs(dy) > slop || dx > slop) {
                                 break
                             }
                         }
                         if (tracking) {
-                            dragX.value = dx.coerceAtMost(0f)
                             change.consume()
                             if (!change.pressed) {
-                                if (dx <= -goHomePx) goHomeLatest() else dragX.value = 0f
+                                if (dx <= -trigger) goHomeLatest()
                                 break
                             }
                         } else if (!change.pressed) {
                             break
                         }
                     }
-                    dragX.value = 0f
                 }
             },
     ) {

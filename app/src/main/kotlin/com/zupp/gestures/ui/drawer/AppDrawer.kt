@@ -159,23 +159,21 @@ fun AppDrawer(
     val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
     val dismissLatest by rememberUpdatedState(onDismiss)
-    val dragX = remember { mutableStateOf(0f) }
-    val dismissPx = with(LocalDensity.current) { 64.dp.toPx() }
-    val flingPx = with(LocalDensity.current) { 24.dp.toPx() }
-    val flingVelocity = with(LocalDensity.current) { 700.dp.toPx() }
 
     ZuppBackground(modifier = modifier) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(ZuppColors.InkSoft.copy(alpha = 0.92f))
-                .graphicsLayer { translationX = dragX.value * 0.35f }
-                // Swipe right anywhere on the drawer pane to slide back to Home. The A–Z grid
-                // only consumes vertical drags, so horizontal drags reach this parent handler.
+                // Swipe right anywhere on the drawer pane to go back to Home. As soon as the
+                // horizontal drag crosses a small threshold the shared AnimatedContent plays the
+                // slide-out (no black gap, no snap-back). The A–Z grid only consumes vertical
+                // drags, so horizontal drags reach this parent handler; vertical ones pass through.
                 .pointerInput(Unit) {
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
                         val slop = viewConfiguration.touchSlop
+                        val trigger = 24.dp.toPx()
                         var tracking = false
                         while (true) {
                             val event = awaitPointerEvent()
@@ -183,30 +181,23 @@ fun AppDrawer(
                             val dx = change.position.x - down.position.x
                             val dy = change.position.y - down.position.y
                             if (!tracking) {
-                                if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
+                                if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f && dx > 0f) {
                                     tracking = true
-                                } else if (abs(dy) > slop) {
-                                    break // vertical scroll or tap: leave it to the content
+                                } else if (abs(dy) > slop || dx < -slop) {
+                                    break // vertical scroll or wrong direction: leave it to content
                                 }
                             }
                             if (tracking) {
-                                dragX.value = dx.coerceAtLeast(0f)
                                 change.consume()
                                 if (!change.pressed) {
-                                    val elapsed = (change.uptimeMillis - down.uptimeMillis).coerceAtLeast(1L)
-                                    val velocity = dx / elapsed * 1000f
-                                    if (dx >= dismissPx || (dx > flingPx && velocity >= flingVelocity)) {
-                                        dismissLatest()
-                                    } else {
-                                        dragX.value = 0f
-                                    }
+                                    // Fire once on release: a single clean slide-out, no double trigger.
+                                    if (dx >= trigger) dismissLatest()
                                     break
                                 }
                             } else if (!change.pressed) {
                                 break
                             }
                         }
-                        dragX.value = 0f
                     }
                 },
         ) {

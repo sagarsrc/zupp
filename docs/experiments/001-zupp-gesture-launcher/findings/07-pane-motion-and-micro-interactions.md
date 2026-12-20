@@ -57,6 +57,17 @@ After making the drawer an exclusive pane: `dumpsys gfxinfo` over 3 drawer fling
   (Add a pane / Wallpaper & style / Zupp settings / Change home app).
 - Build green, 50/50 tests, lint 0 errors / 12 warnings / 5 hints; installed on device.
 
+## Follow-up: single-slide fix (user: "extreme panes to central pane double slides")
+- Transitions changed from two-layer cross-slide (incoming + outgoing moving opposite + fades) to a
+  **single incoming pane sliding full-width over the stationary previous pane**
+  (`slideInHorizontally` + `ExitTransition.KeepUntilTransitionsFinished`) in both HomeScreen's
+  pane `AnimatedContent` and AppRoot's Home/Drawer `AnimatedContent`.
+- Extreme-pane dismissal (Groups swipe-left, Drawer swipe-right) now fires **on finger release**
+  after a 24dp horizontal threshold (no mid-gesture trigger, no live translation that revealed an
+  empty background, no snap-back).
+- Verified live: Groups→Home (swipe-left on a card) and Drawer→Home (swipe-right) each play one
+  clean slide; small 30px drag does not dismiss; drawer vertical scroll still works.
+
 ## Files touched
 `ui/home/HomeScreen.kt` (AnimatedContent panes, animated dots, clock transition),
 `ui/home/Workspace.kt` (onPaneSwipe, press-scale, folder-swipe vertical-only),
