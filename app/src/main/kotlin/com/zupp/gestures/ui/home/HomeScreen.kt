@@ -194,36 +194,9 @@ fun HomeScreen(
                     customActions = gestureActions
                 }
                 .focusable()
-                .padding(top = 8.dp, bottom = 12.dp),
+                .padding(bottom = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Spacer(Modifier.weight(1f))
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(ZuppColors.PanelHi)
-                        .border(1.dp, ZuppColors.Stroke, CircleShape)
-                        .clickable(onClick = currentSettings)
-                        .semantics {
-                            role = Role.Button
-                            contentDescription = "Zupp settings"
-                        },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Settings,
-                        contentDescription = null,
-                        tint = ZuppColors.Text,
-                        modifier = Modifier.size(20.dp),
-                    )
-                }
-            }
-
             BoxWithConstraints(
                 modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
             ) {
@@ -448,7 +421,35 @@ fun HomeScreen(
                 }
             }
         }
-    }
+
+        // Floating gear: no reserved top bar, sits over the top-right corner on every pane.
+            Box(
+                modifier = Modifier.fillMaxSize().safeDrawingPadding(),
+                contentAlignment = Alignment.TopEnd,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .padding(top = 10.dp, end = 16.dp)
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(ZuppColors.PanelHi)
+                        .border(1.dp, ZuppColors.Stroke, CircleShape)
+                        .clickable(onClick = currentSettings)
+                        .semantics {
+                            role = Role.Button
+                            contentDescription = "Zupp settings"
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Settings,
+                        contentDescription = null,
+                        tint = ZuppColors.Text,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+        }
 }
 
 /** Bridges GestureView callbacks (created outside the strip) to the live drag controller. */

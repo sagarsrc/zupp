@@ -98,6 +98,16 @@ swipe left **on a card** → Home; small slow drag stays; strip container verifi
   (84dp, smaller than the illustration + title it replaced).
 - Rounded up process: `am force-stop` → `install -r` → `am force-stop` → `am start`.
 
+## Top-bar blank space removed (final pass)
+- Deleted the reserved top-bar Row. The gear is now a floating 44dp icon at the top-right over
+  the strip (inside safeDrawingPadding), so every pane uses the full height from the top:
+  Home shows clock/date from the very top, Groups shows its title at the top, and the Drawer's
+  search pill sits on the same row with end padding (72dp) leaving room for the gear.
+- Verified on release APK: home screenshot (clock top-left, gear top-right, no empty bar),
+  drawer screenshot (search pill + gear on one row, recents + A–Z from top, dock at bottom).
+- Brace slip when deleting the bar briefly nested the gear overlay inside the Column (dock moved
+  to the top) — fixed by closing the Column before the gear overlay; compile + screenshots pass.
+
 ## Still open
 Widgets (AppWidgetHost/picker/bind/resize/pin), icon packs, work profile, backup UI, transitions
 elsewhere, and re-enabling accessibility service on device after reinstall if needed.
