@@ -196,6 +196,49 @@ class WorkspaceRepository private constructor(context: Context) {
         return true
     }
 
+    /** True when [ref] sits on any home pane (top-level or inside a folder). */
+    @Synchronized
+    fun isAppOnHome(ref: AppRef): Boolean {
+        val current = mutableState.value.normalized()
+        return current.pages.any { page ->
+            page.cells.any { item ->
+                (item is HomeItem.App && item.ref == ref) ||
+                    (item is HomeItem.Folder && item.apps.any { it == ref })
+            }
+        }
+    }
+
+    /** Removes [ref] from every home pane (top-level tiles and folder contents). */
+    @Synchronized
+    fun removeAppFromHome(ref: AppRef): Boolean {
+        val current = mutableState.value.normalized()
+        var removed = false
+        val pages = current.pages.map { page ->
+            var changed = false
+            val cells = page.cells.map { item ->
+                when {
+                    item is HomeItem.App && item.ref == ref -> {
+                        changed = true
+                        null
+                    }
+                    item is HomeItem.Folder && item.apps.any { it == ref } -> {
+                        changed = true
+                        item.copy(apps = item.apps.filter { it != ref })
+                    }
+                    else -> item
+                }
+            }
+            if (changed) {
+                removed = true
+                page.copy(cells = cells)
+            } else {
+                page
+            }
+        }
+        if (removed) persist(WorkspaceState(pages, current.cols, current.rows))
+        return removed
+    }
+
     /** Adds [ref] to [pageIndex] at the first free cell; false if already there or full. */
     @Synchronized
     fun addAppToPage(pageIndex: Int, ref: AppRef): Boolean {

@@ -35,6 +35,7 @@ fun AppTile(
     app: AppInfo,
     onTap: () -> Unit,
     onSwipe: (GestureId) -> Unit,
+    onLongPress: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
     hapticsEnabled: Boolean = true,
     tileSize: Dp = 56.dp,
@@ -45,7 +46,12 @@ fun AppTile(
     DockTile(
         label = label,
         tileSize = tileSize,
-        modifier = modifier.iconSwipeTarget(onTap, onSwipe, hapticsEnabled = hapticsEnabled),
+        modifier = modifier.iconSwipeTarget(
+            onTap,
+            onSwipe,
+            onLongPress = onLongPress,
+            hapticsEnabled = hapticsEnabled,
+        ),
     ) {
         AppIconImage(app = app, label = label, themedIcons = themedIcons, modifier = Modifier.fillMaxSize())
         if (showBadge) {

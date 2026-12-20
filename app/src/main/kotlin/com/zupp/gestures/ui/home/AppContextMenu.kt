@@ -21,6 +21,7 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -84,6 +85,7 @@ fun AppContextMenu(
     onUninstall: (AppInfo) -> Unit,
     onLaunchShortcut: (ShortcutInfo) -> Unit,
     onAddToHome: ((AppInfo) -> Unit)? = null,
+    onRemoveFromHome: ((AppInfo) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -144,6 +146,16 @@ fun AppContextMenu(
             ZuppDivider()
             Spacer(Modifier.height(6.dp))
 
+            if (onRemoveFromHome != null) {
+                MenuRow(
+                    icon = Icons.Rounded.RemoveCircleOutline,
+                    label = "Remove from Home screen",
+                    onClick = {
+                        onDismiss()
+                        onRemoveFromHome(app)
+                    },
+                )
+            }
             if (onAddToHome != null) {
                 MenuRow(
                     icon = Icons.Rounded.Add,

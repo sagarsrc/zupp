@@ -860,7 +860,9 @@ fun AppRoot(settings: SettingsRepository) {
                         }
                     },
                     onLongPressApp = { app -> contextMenuApp = app },
-                    onLongPressEmpty = { showHomeMenu = true },
+                    onLongPressEmpty = { homeEditMode = true },
+                    onEnterHomeEdit = { homeEditMode = true },
+                    onOpenHomeMenu = { showHomeMenu = true },
                     onOpenApp = { app -> launchApp(app) },
                     onOpenDrawer = { pane = drawerPane },
                     onEditDock = { showDockEditor = true },
@@ -899,6 +901,7 @@ fun AppRoot(settings: SettingsRepository) {
                                 overlay = Overlay.NONE
                                 screen = Screen.SETTINGS
                             },
+                            onUninstallApp = { app -> uninstallApp(app) },
                             onPaneDrag = onDrag,
                             onPaneDragEnd = onDragEnd,
                         )
@@ -1067,9 +1070,23 @@ fun AppRoot(settings: SettingsRepository) {
                     contextMenuApp = null
                     launchShortcut(shortcut)
                 },
-                onAddToHome = { app ->
-                    contextMenuApp = null
-                    addToHome(app)
+                onAddToHome = if (workspaceRepository.isAppOnHome(menuApp.ref)) {
+                    null
+                } else {
+                    { app ->
+                        contextMenuApp = null
+                        addToHome(app)
+                    }
+                },
+                onRemoveFromHome = if (workspaceRepository.isAppOnHome(menuApp.ref)) {
+                    { app ->
+                        contextMenuApp = null
+                        if (workspaceRepository.removeAppFromHome(app.ref)) {
+                            notify("${app.label} removed from Home screen")
+                        }
+                    }
+                } else {
+                    null
                 },
             )
         }

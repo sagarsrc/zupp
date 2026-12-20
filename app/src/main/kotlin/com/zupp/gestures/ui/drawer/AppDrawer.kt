@@ -9,10 +9,17 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +29,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +62,8 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.State
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
@@ -182,6 +192,7 @@ fun AppDrawer(
     onLongPressApp: (AppInfo) -> Unit,
     startSearch: Boolean = false,
     onOpenSettings: () -> Unit,
+    onUninstallApp: (AppInfo) -> Unit = {},
     onPaneDrag: (Float) -> Unit,
     onPaneDragEnd: (Float, Float) -> Unit,
     modifier: Modifier = Modifier,
@@ -190,6 +201,7 @@ fun AppDrawer(
     val index = remember(snapshot) { buildIndex(snapshot) }
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var editMode by remember { mutableStateOf(false) }
     val searchFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val trimmedQuery = searchQuery.trim()
@@ -256,10 +268,12 @@ fun AppDrawer(
         if (!isCurrentPane) {
             searchActive = false
             searchQuery = ""
+            editMode = false
         }
     }
     LaunchedEffect(searchActive) {
         if (searchActive) {
+            editMode = false
             try {
                 searchFocus.requestFocus()
                 keyboard?.show()
@@ -280,6 +294,9 @@ fun AppDrawer(
     }
     BackHandler(enabled = isCurrentPane && searchActive) {
         searchActive = false
+    }
+    BackHandler(enabled = isCurrentPane && editMode) {
+        editMode = false
     }
     // Letter currently at the top of the grid (for the scroll hint while browsing).
     val currentLetter by remember(index, displayLetterAtItem, gridState) {
@@ -361,12 +378,24 @@ fun AppDrawer(
                     }
                 }
             }
+            // Long-press on non-app areas enters drawer edit mode; tap empty space exits.
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onLongPress = {
+                        if (!searchActive && isCurrentPane) editMode = true
+                    },
+                    onTap = {
+                        if (editMode) editMode = false
+                    },
+                )
+            }
             // Swipe down at the top of the drawer opens the inline search (same gesture as
             // swipe down on the Groups pane).
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val startedAtTop = gridState.firstVisibleItemIndex == 0 &&
+                    val startedAtTop = !editMode &&
+                        gridState.firstVisibleItemIndex == 0 &&
                         gridState.firstVisibleItemScrollOffset == 0
                     val slop = viewConfiguration.touchSlop
                     val trigger = 56.dp.toPx()
@@ -403,7 +432,32 @@ fun AppDrawer(
     ) {
         Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp, bottom = 12.dp)) {
                 // Search pill / inline search field and gear share one row: 20dp gutter.
-                Row(
+                if (editMode) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        Text(
+                            text = "Done",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = ZuppColors.Ink,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .background(ZuppColors.Accent)
+                                .clickable(onClick = { editMode = false })
+                                .padding(horizontal = 18.dp, vertical = 9.dp),
+                        )
+                        Text(
+                            text = "Tap × to remove an app · tap empty space to finish",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = ZuppColors.Muted,
+                            maxLines = 2,
+                        )
+                    }
+                } else Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
@@ -508,6 +562,8 @@ fun AppDrawer(
                                     app = app,
                                     showBadge = showBadges && (badgeMap[app.packageName] ?: 0) > 0,
                                     themedIcons = themedIcons,
+                                    editMode = editMode,
+                                    onRemove = { onUninstallApp(app) },
                                     onOpenApp = onOpenApp,
                                     onLongPressApp = onLongPressApp,
                                 )
@@ -567,6 +623,8 @@ fun AppDrawer(
                                         app = item.app,
                                         showBadge = showBadges && (badgeMap[item.app.packageName] ?: 0) > 0,
                                         themedIcons = themedIcons,
+                                        editMode = editMode,
+                                        onRemove = { onUninstallApp(item.app) },
                                         onOpenApp = onOpenApp,
                                         onLongPressApp = onLongPressApp,
                                     )
@@ -578,6 +636,8 @@ fun AppDrawer(
                                         app = item.app,
                                         showBadge = showBadges && (badgeMap[item.app.packageName] ?: 0) > 0,
                                         themedIcons = themedIcons,
+                                        editMode = editMode,
+                                        onRemove = { onUninstallApp(item.app) },
                                         onOpenApp = onOpenApp,
                                         onLongPressApp = onLongPressApp,
                                     )
@@ -671,6 +731,8 @@ private fun DrawerAppCell(
     app: AppInfo,
     showBadge: Boolean,
     themedIcons: Boolean,
+    editMode: Boolean,
+    onRemove: () -> Unit,
     onOpenApp: (AppInfo) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     modifier: Modifier = Modifier,
@@ -683,41 +745,89 @@ private fun DrawerAppCell(
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 800f),
         label = "drawerCellPress",
     )
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(DrawerTileCorner)
-            .combinedClickable(
-                interactionSource = interaction,
-                indication = null,
-                onClickLabel = "Open $label",
-                onLongClickLabel = "App options for $label",
-                onClick = { onOpenApp(app) },
-                onLongClick = { onLongPressApp(app) },
+    val jiggle = rememberDrawerJiggle(active = editMode, phase = label.hashCode())
+    Box(contentAlignment = Alignment.Center) {
+        Column(
+            modifier = modifier
+                .fillMaxWidth()
+                .graphicsLayer {
+                    scaleX = scale
+                    scaleY = scale
+                    rotationZ = jiggle.value
+                }
+                .clip(DrawerTileCorner)
+                .combinedClickable(
+                    enabled = !editMode,
+                    interactionSource = interaction,
+                    indication = null,
+                    onClickLabel = "Open $label",
+                    onLongClickLabel = "App options for $label",
+                    onClick = { onOpenApp(app) },
+                    onLongClick = { onLongPressApp(app) },
+                )
+                .padding(vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            DrawerAppIcon(
+                app = app,
+                label = label,
+                themedIcons = themedIcons,
+                showBadge = showBadge,
+                size = 56.dp,
+                corner = 18.dp,
+                fontSize = 22.sp,
             )
-            .padding(vertical = 6.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        DrawerAppIcon(
-            app = app,
-            label = label,
-            themedIcons = themedIcons,
-            showBadge = showBadge,
-            size = 56.dp,
-            corner = 18.dp,
-            fontSize = 22.sp,
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelMedium,
-            color = ZuppColors.Text,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = ZuppColors.Text,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (editMode) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .offset(x = 6.dp, y = 2.dp)
+                    .size(26.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF8E8E93))
+                    .border(1.5.dp, ZuppColors.Ink, CircleShape)
+                    .clickable(onClick = onRemove),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Remove $label",
+                    tint = Color.White,
+                    modifier = Modifier.size(14.dp),
+                )
+            }
+        }
     }
+}
+
+@Composable
+private fun rememberDrawerJiggle(active: Boolean, phase: Int): State<Float> {
+    val still = remember { mutableFloatStateOf(0f) }
+    if (!active) return still
+    val transition = rememberInfiniteTransition(label = "drawerJiggle")
+    return transition.animateFloat(
+        initialValue = -1.8f,
+        targetValue = 1.8f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(
+                durationMillis = 140,
+                delayMillis = (kotlin.math.abs(phase) % 4) * 35,
+                easing = LinearEasing,
+            ),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "drawerJiggleAngle",
+    )
 }
 
 @Composable

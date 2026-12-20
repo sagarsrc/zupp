@@ -123,6 +123,8 @@ fun HomeScreen(
     pane: Int,
     homeEditMode: Boolean,
     onExitHomeEdit: () -> Unit,
+    onEnterHomeEdit: () -> Unit,
+    onOpenHomeMenu: () -> Unit,
     gridCols: Int,
     gridRows: Int,
     onPaneChange: (Int) -> Unit,
@@ -422,15 +424,8 @@ fun HomeScreen(
                         for (i in 1..pages.size) {
                             val pageIndex = i - 1
                             Box(Modifier.width(widthDp).fillMaxHeight()) {
-                                Column(modifier = Modifier.fillMaxSize()) {
-                                    HomeClockBlock(
-                                        needsSetup = state.needsSetup,
-                                        needsAccessibility = state.needsAccessibility,
-                                        onFixSetup = onFixSetup,
-                                        onFixAccessibility = onFixAccessibility,
-                                        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp),
-                                    )
-                                    Box(modifier = Modifier.weight(1f).fillMaxWidth().padding(top = 12.dp)) {
+                                // Clock removed: workspace fills the pane, padded to clear the gear.
+                                Box(modifier = Modifier.fillMaxSize().padding(top = 68.dp)) {
                                         Workspace(
                                             pages = pages,
                                             appsByKey = appsByKey,
@@ -443,6 +438,7 @@ fun HomeScreen(
                                             gridRows = gridRows,
                                             editMode = homeEditMode && pane == pageIndex + 1,
                                             onExitEdit = onExitHomeEdit,
+                                            onEnterEdit = onEnterHomeEdit,
                                             onPageIndexChange = {},
                                             onOpenApp = onOpenApp,
                                             onLongPressApp = onLongPressApp,
@@ -455,7 +451,6 @@ fun HomeScreen(
                                             onRemoveWidget = onRemoveWidget,
                                             modifier = Modifier.fillMaxSize(),
                                         )
-                                    }
                                 }
                                 // Gear lives inside the Home pane slot so it slides with the pane.
                                 PaneGear(
@@ -471,16 +466,30 @@ fun HomeScreen(
                                             .padding(top = 14.dp, end = 84.dp),
                                         horizontalAlignment = Alignment.End,
                                     ) {
-                                        Text(
-                                            text = "Done",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = ZuppColors.Ink,
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(50))
-                                                .background(ZuppColors.Accent)
-                                                .clickable(onClick = onExitHomeEdit)
-                                                .padding(horizontal = 18.dp, vertical = 9.dp),
-                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = "＋ Add",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = ZuppColors.Text,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(ZuppColors.PanelHi)
+                                                    .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
+                                                    .clickable(onClick = onOpenHomeMenu)
+                                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = "Done",
+                                                style = MaterialTheme.typography.labelLarge,
+                                                color = ZuppColors.Ink,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(ZuppColors.Accent)
+                                                    .clickable(onClick = onExitHomeEdit)
+                                                    .padding(horizontal = 18.dp, vertical = 9.dp),
+                                            )
+                                        }
                                         Spacer(Modifier.height(6.dp))
                                         Text(
                                             text = "Tap × to remove · hold & drag to move",
@@ -529,7 +538,7 @@ fun HomeScreen(
 
                     Spacer(Modifier.height(4.dp))
                     if (state.dockVisible) {
-                        HomeDock(state, onOpenApp, onEditDock, onIconSwipe)
+                        HomeDock(state, onOpenApp, onEditDock, onIconSwipe, onLongPress = onEnterHomeEdit)
                     } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(
@@ -814,6 +823,7 @@ private fun HomeDock(
     onOpenApp: (AppInfo) -> Unit,
     onEditDock: () -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
+    onLongPress: () -> Unit = {},
 ) {
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -830,6 +840,7 @@ private fun HomeDock(
                         app = app,
                         onTap = { onOpenApp(app) },
                         onSwipe = { onIconSwipe(it, app) },
+                        onLongPress = onLongPress,
                         hapticsEnabled = state.hapticsEnabled,
                         tileSize = tileSize,
                         themedIcons = state.themedIcons,

@@ -120,6 +120,7 @@ fun Workspace(
     gridRows: Int,
     editMode: Boolean,
     onExitEdit: () -> Unit,
+    onEnterEdit: () -> Unit,
     onPageIndexChange: (Int) -> Unit,
     onOpenApp: (AppInfo) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
@@ -303,6 +304,7 @@ fun Workspace(
                                         hapticsEnabled = hapticsEnabled,
                                         editMode = editMode,
                                         onRemove = { removeItem(page, index) },
+                                        onEnterEdit = onEnterEdit,
                                         onOpenApp = onOpenApp,
                                         onLongPressApp = onLongPressApp,
                                         onIconSwipe = onIconSwipe,
@@ -403,6 +405,7 @@ private fun WorkspaceCell(
     hapticsEnabled: Boolean,
     editMode: Boolean,
     onRemove: () -> Unit,
+    onEnterEdit: () -> Unit,
     onOpenApp: (AppInfo) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
@@ -499,7 +502,7 @@ private fun WorkspaceCell(
                             hapticsEnabled = hapticsEnabled,
                             onTap = { if (!editMode) onOpenFolder(page, item) },
                             onSwipe = { if (!editMode) onFolderSwipe() },
-                            onLongPress = {},
+                            onLongPress = { if (!editMode) onEnterEdit() },
                             onPaneDrag = { if (!editMode) onPaneDrag(it) },
                             onPaneDragEnd = { d, v -> if (!editMode) onPaneDragEnd(d, v) },
                             onPressChanged = { pressed.value = it },
@@ -533,7 +536,12 @@ private fun WorkspaceCell(
         }
         is HomeItem.Widget -> {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                WidgetCell(item = item, editMode = editMode, onRemove = { onRemoveWidget(item) })
+                WidgetCell(
+                    item = item,
+                    editMode = editMode,
+                    onRemove = { onRemoveWidget(item) },
+                    onEnterEdit = onEnterEdit,
+                )
                 if (editMode) {
                     RemoveBadge(
                         onClick = { onRemoveWidget(item) },
@@ -550,6 +558,7 @@ private fun WidgetCell(
     item: HomeItem.Widget,
     editMode: Boolean,
     onRemove: () -> Unit,
+    onEnterEdit: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
@@ -589,10 +598,11 @@ private fun WidgetCell(
                             fired = false
                         } else if (change.pressed && !fired) {
                             if (change.uptimeMillis - downTime >= holdMs &&
-                                (change.position - start).getDistance() < 24.dp.toPx()
+                                (change.position - start).getDistance() < 24.dp.toPx() &&
+                                !editMode
                             ) {
                                 fired = true
-                                confirmRemove = true
+                                onEnterEdit()
                             }
                         } else if (!change.pressed) {
                             downTime = 0L

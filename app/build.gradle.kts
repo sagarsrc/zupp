@@ -12,8 +12,8 @@ android {
         applicationId = "com.zupp.gestures"
         minSdk = 31
         targetSdk = 37
-        versionCode = 21
-        versionName = "1.0.20"
+        versionCode = 22
+        versionName = "1.0.21"
     }
 
     buildTypes {
