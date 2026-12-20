@@ -232,20 +232,6 @@ fun AppLibraryPage(
 
     val trimmedQuery = searchQuery.trim()
     val searching = searchActive && trimmedQuery.isNotEmpty()
-    val matchedGroups = remember(groups, trimmedQuery) {
-        if (trimmedQuery.isEmpty()) {
-            emptyList()
-        } else {
-            groups.mapNotNull { group ->
-                val nameScore = fuzzyMatchScore(trimmedQuery, group.name)
-                val appScore = group.apps
-                    .mapNotNull { fuzzyMatchScore(trimmedQuery, it.label) }
-                    .minOrNull()
-                val score = listOfNotNull(nameScore, appScore).minOrNull() ?: return@mapNotNull null
-                group to score
-            }.sortedBy { it.second }
-        }
-    }
     val matchedApps = remember(groups, trimmedQuery) {
         if (trimmedQuery.isEmpty()) {
             emptyList()
@@ -477,122 +463,48 @@ fun AppLibraryPage(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (matchedGroups.isEmpty() && matchedApps.isEmpty()) {
+                if (matchedApps.isEmpty()) {
                     Text(
-                        text = "No groups or apps match “$trimmedQuery”",
+                        text = "No apps match “$trimmedQuery”",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ZuppColors.Muted,
                         modifier = Modifier.padding(vertical = 20.dp),
                     )
                 }
-                if (matchedGroups.isNotEmpty()) {
-                    Text(
-                        text = "Groups",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ZuppColors.Muted,
-                        modifier = Modifier.padding(top = 4.dp, start = 4.dp),
-                    )
-                    matchedGroups.forEach { (group, _) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(ZuppColors.Panel)
-                                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(18.dp))
-                                .clickable {
-                                    openGroupEdit = false
-                                    openGroupName = group.name
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                group.apps.take(3).forEach { app ->
-                                    Box(Modifier.size(24.dp).clip(RoundedCornerShape(7.dp))) {
-                                        MiniAppIcon(app = app, themedIcons = themedIcons)
-                                    }
-                                }
-                                if (group.apps.isEmpty()) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(24.dp)
-                                            .clip(RoundedCornerShape(7.dp))
-                                            .background(ZuppColors.PanelHi),
-                                        contentAlignment = Alignment.Center,
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Add,
-                                            contentDescription = null,
-                                            tint = ZuppColors.Muted,
-                                            modifier = Modifier.size(12.dp),
-                                        )
-                                    }
-                                }
+                matchedApps.forEach { (app, groupName, _) ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(ZuppColors.Panel)
+                            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(18.dp))
+                            .clickable {
+                                searchActive = false
+                                onOpenApp(app)
                             }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = group.name,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = ZuppColors.Text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = if (group.apps.size == 1) "1 app" else "${group.apps.size} apps",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ZuppColors.Muted,
-                                    maxLines = 1,
-                                )
-                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))) {
+                            MiniAppIcon(app = app, themedIcons = themedIcons)
                         }
-                    }
-                }
-                if (matchedApps.isNotEmpty()) {
-                    Text(
-                        text = "Apps in groups",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = ZuppColors.Muted,
-                        modifier = Modifier.padding(top = 8.dp, start = 4.dp),
-                    )
-                    matchedApps.forEach { (app, groupName, _) ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(ZuppColors.Panel)
-                                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(18.dp))
-                                .clickable {
-                                    searchActive = false
-                                    onOpenApp(app)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                        ) {
-                            Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp))) {
-                                MiniAppIcon(app = app, themedIcons = themedIcons)
-                            }
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = app.label.trim().ifEmpty { app.packageName },
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = ZuppColors.Text,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                Text(
-                                    text = groupName,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = ZuppColors.Muted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                text = app.label.trim().ifEmpty { app.packageName },
+                                style = MaterialTheme.typography.titleSmall,
+                                color = ZuppColors.Text,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                         }
+                        Text(
+                            text = groupName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ZuppColors.Muted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 Spacer(Modifier.height(20.dp))
