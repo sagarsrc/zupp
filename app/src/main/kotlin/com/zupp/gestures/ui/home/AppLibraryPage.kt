@@ -56,6 +56,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -106,6 +108,7 @@ fun AppLibraryPage(
     // move the shared strip 1:1 with the finger; vertical drags bail to content.
     val paneDragLatest = rememberUpdatedState(onPaneDrag)
     val paneDragEndLatest = rememberUpdatedState(onPaneDragEnd)
+    val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
     val openGroup = openGroupName?.let { name -> groups.firstOrNull { it.name == name } }
 
@@ -113,6 +116,7 @@ fun AppLibraryPage(
         modifier = modifier
             .fillMaxSize()
             .padding(horizontal = 20.dp)
+            .onGloballyPositioned { coord -> coordsRef[0] = coord }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -121,14 +125,18 @@ fun AppLibraryPage(
                     var anchorDx = 0f
                     var lastRel = 0f
                     var ended = false
+                    val downRoot = coordsRef[0]?.localToRoot(down.position)
+                    val downRootX = downRoot?.x ?: down.position.x
+                    val downRootY = downRoot?.y ?: down.position.y
                     try {
                         while (true) {
                             val event = awaitPointerEvent(
                                 if (tracking) PointerEventPass.Initial else PointerEventPass.Main,
                             )
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
+                            val curRoot = coordsRef[0]?.localToRoot(change.position)
+                            val dx = (curRoot?.x ?: change.position.x) - downRootX
+                            val dy = (curRoot?.y ?: change.position.y) - downRootY
                             if (!tracking) {
                                 if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
                                     tracking = true

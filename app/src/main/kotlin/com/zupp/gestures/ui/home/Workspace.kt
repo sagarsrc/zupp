@@ -740,7 +740,7 @@ private fun Modifier.workspaceTileGestures(
                 var paneDragging = false
                 var paneAnchorX = 0f
                 var paneEnded = false
-                var deltaXSnapshot = 0f
+                var paneLastRel = 0f
                 var remaining = LongPressMillis
                 try {
                     while (true) {
@@ -760,11 +760,14 @@ private fun Modifier.workspaceTileGestures(
                             ?: event.changes.firstOrNull()
                         if (change == null) break
                         val delta = change.position - down.position
-                        deltaXSnapshot = delta.x
                         val distance = delta.getDistance()
+                        // Root coordinates for pane drags: the tile is inside the translated strip,
+                        // so local positions would feed back into the strip offset (flicker).
+                        val rootX = coordsRef[0]?.localToRoot(change.position)?.x ?: change.position.x
                         when {
                             paneDragging -> {
-                                val rel = delta.x - paneAnchorX
+                                val rel = rootX - paneAnchorX
+                                paneLastRel = rel
                                 if (change.pressed) {
                                     paneDragState.value(rel)
                                 } else {
@@ -801,7 +804,7 @@ private fun Modifier.workspaceTileGestures(
                                     abs(delta.x) > abs(delta.y) * 1.2f
                                 if (horizontalPaneDrag) {
                                     paneDragging = true
-                                    paneAnchorX = delta.x // relative movement starts at zero
+                                    paneAnchorX = rootX // root-anchored: relative movement starts at zero
                                     swiped = true
                                     finished = true
                                     if (!change.pressed) {
@@ -834,7 +837,7 @@ private fun Modifier.workspaceTileGestures(
                 } finally {
                     pressState.value(false)
                     if (paneDragging && !paneEnded) {
-                        paneDragEndState.value(deltaXSnapshot - paneAnchorX, 0f)
+                        paneDragEndState.value(paneLastRel, 0f)
                     }
                     if (dragActive) dragCancelState.value()
                 }

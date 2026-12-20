@@ -60,6 +60,8 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.LayoutCoordinates
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
@@ -151,11 +153,13 @@ fun AppDrawer(
     val scope = rememberCoroutineScope()
     val dragLatest by rememberUpdatedState(onPaneDrag)
     val dragEndLatest by rememberUpdatedState(onPaneDragEnd)
+    val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(ZuppColors.InkSoft)
+            .onGloballyPositioned { coord -> coordsRef[0] = coord }
             // Forward live horizontal drags to the strip; vertical drags bail immediately so
             // the A–Z grid scrolls normally. Never dismisses locally — the host snaps the strip.
             .pointerInput(Unit) {
@@ -166,17 +170,22 @@ fun AppDrawer(
                     var anchorDx = 0f
                     var lastRel = 0f
                     var ended = false
+                    // Root (screen) coordinates: the handler lives inside the translated strip, so
+                    // local pointer positions move with the strip (feedback loop -> flicker).
+                    val downRoot = coordsRef[0]?.localToRoot(down.position)
+                    val downRootX = downRoot?.x ?: down.position.x
+                    val downRootY = downRoot?.y ?: down.position.y
                     try {
                         while (true) {
                             // Once horizontal tracking starts, consume in the Initial pass so the
-                            // LazyVerticalGrid underneath never receives drag frames (prevents
-                            // grid micro-scroll flicker while holding mid-swipe).
+                            // LazyVerticalGrid underneath never receives drag frames.
                             val event = awaitPointerEvent(
                                 if (tracking) PointerEventPass.Initial else PointerEventPass.Main,
                             )
                             val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                            val dx = change.position.x - down.position.x
-                            val dy = change.position.y - down.position.y
+                            val curRoot = coordsRef[0]?.localToRoot(change.position)
+                            val dx = (curRoot?.x ?: change.position.x) - downRootX
+                            val dy = (curRoot?.y ?: change.position.y) - downRootY
                             if (!tracking) {
                                 if (abs(dx) > slop && abs(dx) > abs(dy) * 1.5f) {
                                     tracking = true
