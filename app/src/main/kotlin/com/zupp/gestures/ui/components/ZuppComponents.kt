@@ -46,6 +46,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.zupp.gestures.ui.theme.ZuppColors
 
 /**
@@ -158,7 +159,7 @@ fun ZuppTopBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = if (onBack != null) 8.dp else 20.dp, vertical = 10.dp),
+            .padding(horizontal = if (onBack != null) 8.dp else 20.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (onBack != null) {
@@ -173,7 +174,7 @@ fun ZuppTopBar(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
+                style = MaterialTheme.typography.titleLarge,
                 color = ZuppColors.Text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -237,7 +238,7 @@ fun PrimaryButton(
     Row(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(if (enabled) ZuppColors.Accent else ZuppColors.PanelHi)
             .clickable(
                 enabled = enabled,
@@ -245,7 +246,7 @@ fun PrimaryButton(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 22.dp, vertical = 15.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -254,9 +255,9 @@ fun PrimaryButton(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (enabled) ZuppColors.OnAccent else ZuppColors.Muted,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(15.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
         }
         Text(
             text = text,
@@ -284,11 +285,11 @@ fun GhostButton(
     Row(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(12.dp))
             .background(ZuppColors.PanelHi)
-            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(22.dp))
+            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(12.dp))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 15.dp),
+            .padding(horizontal = 14.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -297,9 +298,9 @@ fun GhostButton(
                 imageVector = icon,
                 contentDescription = null,
                 tint = ZuppColors.Text,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(15.dp),
             )
-            Spacer(Modifier.width(8.dp))
+            Spacer(Modifier.width(6.dp))
         }
         Text(
             text = text,
@@ -349,11 +350,11 @@ fun StatusPill(
             .clip(RoundedCornerShape(50))
             .background(tint.copy(alpha = 0.12f))
             .border(1.dp, tint.copy(alpha = 0.25f), RoundedCornerShape(50))
-            .padding(horizontal = 10.dp, vertical = 4.dp),
+            .padding(horizontal = 8.dp, vertical = 3.dp),
     ) {
         Text(
             text = text,
-            style = MaterialTheme.typography.labelMedium,
+            style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.2.sp),
             color = tint,
             maxLines = 1,
         )
@@ -370,14 +371,14 @@ fun EmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 32.dp, vertical = 40.dp),
+            .padding(horizontal = 32.dp, vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        IconBadge(icon = icon, size = 56.dp, iconSize = 28.dp, tint = ZuppColors.Muted, background = ZuppColors.PanelHi)
-        Spacer(Modifier.height(16.dp))
+        IconBadge(icon = icon, size = 48.dp, iconSize = 24.dp, tint = ZuppColors.Muted, background = ZuppColors.PanelHi)
+        Spacer(Modifier.height(12.dp))
         Text(
             text = title,
-            style = MaterialTheme.typography.titleLarge,
+            style = MaterialTheme.typography.titleMedium,
             color = ZuppColors.Text,
             textAlign = TextAlign.Center,
         )

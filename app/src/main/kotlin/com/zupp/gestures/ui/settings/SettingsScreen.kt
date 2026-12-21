@@ -127,7 +127,7 @@ fun SettingsScreen(
                 item(key = "hero") {
                     GlassCard(
                         modifier = Modifier.fillMaxWidth(),
-                        contentPadding = PaddingValues(18.dp),
+                        contentPadding = PaddingValues(14.dp),
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -136,13 +136,13 @@ fun SettingsScreen(
                             Image(
                                 painter = painterResource(id = R.drawable.ic_zupp_logo),
                                 contentDescription = null,
-                                modifier = Modifier.size(48.dp).clip(RoundedCornerShape(16.dp)),
+                                modifier = Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)),
                             )
-                            Spacer(Modifier.width(14.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Gestures & inputs",
-                                    style = MaterialTheme.typography.titleLarge,
+                                    style = MaterialTheme.typography.titleMedium,
                                     color = ZuppColors.Text,
                                 )
                                 Spacer(Modifier.height(3.dp))
@@ -183,7 +183,7 @@ fun SettingsScreen(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable(role = Role.Button, onClick = onOpenOnboarding)
-                                    .padding(horizontal = 18.dp, vertical = 13.dp),
+                                    .padding(horizontal = 16.dp, vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
                                 Text(
@@ -367,7 +367,7 @@ fun SettingsScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(role = Role.Button, onClick = onEditDock)
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
@@ -420,15 +420,15 @@ fun SettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             IconBadge(
                                 icon = Icons.Rounded.PlayArrow,
-                                size = 40.dp,
-                                iconSize = 20.dp,
+                                size = 36.dp,
+                                iconSize = 18.dp,
                             )
-                            Spacer(Modifier.width(14.dp))
+                            Spacer(Modifier.width(12.dp))
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
                                     text = "Gesture practice",
@@ -480,16 +480,16 @@ fun SettingsScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.RestartAlt,
                                 contentDescription = null,
                                 tint = ZuppColors.Danger,
-                                modifier = Modifier.size(22.dp),
+                                modifier = Modifier.size(20.dp),
                             )
-                            Spacer(Modifier.width(14.dp))
+                            Spacer(Modifier.width(12.dp))
                             Text(
                                 text = "Reset gestures to defaults",
                                 style = MaterialTheme.typography.titleMedium,
@@ -579,7 +579,7 @@ private fun SetupStatusRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(modifier = Modifier.weight(1f)) {
@@ -616,17 +616,17 @@ private fun SystemRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBadge(
             icon = icon,
-            size = 40.dp,
-            iconSize = 20.dp,
+            size = 36.dp,
+            iconSize = 18.dp,
             tint = ZuppColors.Text,
             background = ZuppColors.PanelHi,
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
@@ -660,13 +660,13 @@ private fun GestureRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBadge(
             icon = gestureIcon(gesture),
-            size = 40.dp,
-            iconSize = 20.dp,
+            size = 36.dp,
+            iconSize = 18.dp,
             tint = if (bound) ZuppColors.Accent else ZuppColors.Muted,
             background = if (bound) {
                 ZuppColors.Accent.copy(alpha = 0.12f)
@@ -674,7 +674,7 @@ private fun GestureRow(
                 ZuppColors.PanelHi
             },
         )
-        Spacer(Modifier.width(12.dp))
+        Spacer(Modifier.width(10.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = gesture.title,
@@ -761,13 +761,13 @@ private fun NotificationAccessRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 11.dp),
+            .padding(horizontal = 12.dp, vertical = 9.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         IconBadge(
             icon = Icons.Rounded.Notifications,
-            size = 40.dp,
-            iconSize = 20.dp,
+            size = 36.dp,
+            iconSize = 18.dp,
             tint = if (granted) ZuppColors.Accent else ZuppColors.Muted,
             background = if (granted) {
                 ZuppColors.Accent.copy(alpha = 0.12f)
@@ -829,6 +829,6 @@ private fun GridChoiceChip(
             .background(if (selected) ZuppColors.Accent else ZuppColors.PanelHi)
             .border(1.dp, if (selected) ZuppColors.Accent else ZuppColors.Stroke, RoundedCornerShape(50))
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp, vertical = 8.dp),
+            .padding(horizontal = 12.dp, vertical = 5.dp),
     )
 }

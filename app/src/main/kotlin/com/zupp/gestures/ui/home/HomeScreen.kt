@@ -470,25 +470,25 @@ fun HomeScreen(
                                         Row(verticalAlignment = Alignment.CenterVertically) {
                                             Text(
                                                 text = "＋ Add",
-                                                style = MaterialTheme.typography.labelLarge,
+                                                style = MaterialTheme.typography.labelMedium,
                                                 color = ZuppColors.Text,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(50))
                                                     .background(ZuppColors.PanelHi)
                                                     .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
                                                     .clickable(onClick = onOpenHomeMenu)
-                                                    .padding(horizontal = 14.dp, vertical = 9.dp),
+                                                    .padding(horizontal = 11.dp, vertical = 6.dp),
                                             )
-                                            Spacer(Modifier.width(8.dp))
+                                            Spacer(Modifier.width(6.dp))
                                             Text(
                                                 text = "Done",
-                                                style = MaterialTheme.typography.labelLarge,
+                                                style = MaterialTheme.typography.labelMedium,
                                                 color = ZuppColors.Ink,
                                                 modifier = Modifier
                                                     .clip(RoundedCornerShape(50))
                                                     .background(ZuppColors.Accent)
                                                     .clickable(onClick = onExitHomeEdit)
-                                                    .padding(horizontal = 18.dp, vertical = 9.dp),
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
                                             )
                                         }
                                         Spacer(Modifier.height(6.dp))
@@ -548,17 +548,17 @@ fun HomeScreen(
                                     .background(ZuppColors.PanelHi)
                                     .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
                                     .clickable(onClick = onOpenDrawer)
-                                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                                    .padding(horizontal = 14.dp, vertical = 8.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.GridView,
                                     contentDescription = null,
                                     tint = ZuppColors.Text,
-                                    modifier = Modifier.size(18.dp),
+                                    modifier = Modifier.size(16.dp),
                                 )
-                                Text("Open apps", style = MaterialTheme.typography.labelLarge, color = ZuppColors.Text)
+                                Text("Open apps", style = MaterialTheme.typography.labelMedium, color = ZuppColors.Text)
                             }
                             Spacer(Modifier.height(8.dp))
                             Text(
@@ -763,11 +763,11 @@ private fun HomeClockBlock(
                         .clip(RoundedCornerShape(50))
                         .background(ZuppColors.Accent)
                         .clickable(onClick = onFixSetup)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
                 ) {
                     Text(
                         text = "Set default",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = ZuppColors.OnAccent,
                         maxLines = 1,
                     )
@@ -803,11 +803,11 @@ private fun HomeClockBlock(
                         .clip(RoundedCornerShape(50))
                         .background(ZuppColors.Accent)
                         .clickable(onClick = onFixAccessibility)
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .padding(horizontal = 11.dp, vertical = 6.dp),
                 ) {
                     Text(
                         text = "Enable",
-                        style = MaterialTheme.typography.labelLarge,
+                        style = MaterialTheme.typography.labelMedium,
                         color = ZuppColors.OnAccent,
                         maxLines = 1,
                     )

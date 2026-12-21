@@ -104,7 +104,7 @@ import com.zupp.gestures.ui.components.GlassCard
 import com.zupp.gestures.ui.theme.ZuppColors
 import kotlin.math.abs
 
-private const val GROUP_CARD_HEIGHT_DP = 124
+private const val GROUP_CARD_HEIGHT_DP = 112
 private const val MAX_GROUPS = 12
 
 /** iOS-style neutral gray remove control (white × in a gray circle). */
@@ -348,11 +348,11 @@ fun AppLibraryPage(
             ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Groups", style = MaterialTheme.typography.headlineSmall, color = ZuppColors.Text)
+                Text("Groups", style = MaterialTheme.typography.titleLarge, color = ZuppColors.Text)
                 Spacer(Modifier.height(2.dp))
                 Text(
                     text = "${apps.size} apps · ${groups.size} sections",
@@ -639,64 +639,70 @@ fun AppLibraryPage(
                 GlassCard(
                     modifier = Modifier
                         .fillMaxWidth(0.92f)
-                        .heightIn(max = 600.dp)
+                        .heightIn(max = 560.dp)
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null,
                             onClick = {},
                         ),
                     contentPadding = PaddingValues(0.dp),
-                    shape = RoundedCornerShape(28.dp),
+                    shape = RoundedCornerShape(22.dp),
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
+                            .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 4.dp),
                     ) {
-                        Column(Modifier.weight(1f)) {
-                            Text(
-                                openGroup.name,
-                                style = MaterialTheme.typography.titleLarge,
-                                color = ZuppColors.Text,
-                            )
-                            Text(
-                                text = if (modalEdit) {
-                                    "${openGroup.apps.size} apps · hold to reorder · tap an app to move · × removes it"
-                                } else {
-                                    (if (openGroup.apps.size == 1) "1 app" else "${openGroup.apps.size} apps") +
-                                        " · hold an app to edit, or tap to open"
-                                },
-                                style = MaterialTheme.typography.labelMedium,
-                                color = ZuppColors.Muted,
-                                maxLines = 2,
-                            )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    openGroup.name,
+                                    style = MaterialTheme.typography.titleLarge,
+                                    color = ZuppColors.Text,
+                                )
+                                Text(
+                                    text = if (modalEdit) {
+                                        "${openGroup.apps.size} apps · tap to move · × removes"
+                                    } else {
+                                        (if (openGroup.apps.size == 1) "1 app" else "${openGroup.apps.size} apps") +
+                                            " · tap to open"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = ZuppColors.Muted,
+                                    maxLines = 1,
+                                )
+                            }
+                            IconButton(onClick = { openGroupName = null }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close ${openGroup.name}",
+                                    tint = ZuppColors.Text,
+                                )
+                            }
                         }
-                        SmallChip(
-                            text = "＋ Add apps",
-                            primary = !modalEdit,
-                            onClick = { showAddApps = true },
-                        )
-                        SmallChip(
-                            text = if (modalEdit) "Done" else "Edit",
-                            primary = modalEdit,
-                            onClick = {
-                                modalEdit = !modalEdit
-                                if (modalEdit) haptic(HapticFeedbackConstants.LONG_PRESS)
-                            },
-                        )
-                        IconButton(onClick = { openGroupName = null }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close ${openGroup.name}",
-                                tint = ZuppColors.Text,
+                        Row(
+                            modifier = Modifier.padding(bottom = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            SmallChip(
+                                text = "＋ Add apps",
+                                onClick = { showAddApps = true },
+                            )
+                            SmallChip(
+                                text = if (modalEdit) "Done" else "Edit",
+                                primary = modalEdit,
+                                onClick = {
+                                    modalEdit = !modalEdit
+                                    if (modalEdit) haptic(HapticFeedbackConstants.LONG_PRESS)
+                                },
                             )
                         }
                     }
                     if (openGroup.apps.isEmpty()) {
                         Text(
                             text = "No apps in this folder yet. Tap ＋ Add apps to pick some.",
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).padding(bottom = 20.dp),
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp).padding(bottom = 14.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = ZuppColors.Muted,
                         )
@@ -704,10 +710,10 @@ fun AppLibraryPage(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(max = 480.dp)
+                                .heightIn(max = 440.dp)
                                 .verticalScroll(rememberScrollState())
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp),
                         ) {
                             openGroup.apps.chunked(4).forEachIndexed { rowIdx, rowApps ->
                                 Row(
@@ -788,12 +794,12 @@ fun AppLibraryPage(
                                         )
                                     }
                                     repeat(4 - rowApps.size) {
-                                        Spacer(Modifier.weight(1f).height(100.dp))
+                                        Spacer(Modifier.weight(1f).height(88.dp))
                                     }
                                 }
                             }
                         }
-                        Spacer(Modifier.height(14.dp))
+                        Spacer(Modifier.height(10.dp))
                     }
                 }
             }
@@ -928,7 +934,7 @@ private fun SmallChip(text: String, primary: Boolean = false, onClick: () -> Uni
             .background(if (primary) ZuppColors.Accent else ZuppColors.PanelHi)
             .border(1.dp, if (primary) ZuppColors.Accent else ZuppColors.Stroke, RoundedCornerShape(50))
             .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = 11.dp, vertical = 5.dp),
     )
 }
 
@@ -1074,8 +1080,8 @@ private fun GroupCard(
             GlassCard(
                 modifier = Modifier.fillMaxSize(),
                 onClick = null,
-                contentPadding = PaddingValues(12.dp),
-                shape = RoundedCornerShape(22.dp),
+                contentPadding = PaddingValues(10.dp),
+                shape = RoundedCornerShape(18.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1096,7 +1102,7 @@ private fun GroupCard(
                         }
                     }
                 }
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     text = group.name,
                     style = MaterialTheme.typography.titleSmall,
@@ -1105,7 +1111,7 @@ private fun GroupCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(2.dp))
+                Spacer(Modifier.height(1.dp))
                 Text(
                     text = if (group.apps.size == 1) "1 app" else "${group.apps.size} apps",
                     style = MaterialTheme.typography.bodySmall,
@@ -1209,7 +1215,7 @@ private fun SectionGridCell(
     val jiggle = rememberJiggleRotation(active = editable && !isDragging, phase = index, amplitude = 1.5f)
     Box(
         modifier = modifier
-            .height(100.dp)
+            .height(88.dp)
             .zIndex(if (isDragging) 2f else 0f)
             .onGloballyPositioned { coords ->
                 coordsRef[0] = coords
@@ -1277,9 +1283,9 @@ private fun SectionGridCell(
         ) {
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(Modifier.size(52.dp).clip(RoundedCornerShape(16.dp))) {
+                Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))) {
                     MiniAppIcon(app = app, themedIcons = themedIcons)
                 }
                 Text(
@@ -1296,8 +1302,8 @@ private fun SectionGridCell(
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 6.dp, top = 2.dp)
-                    .size(28.dp)
+                    .padding(start = 4.dp, top = 2.dp)
+                    .size(24.dp)
                     .zIndex(3f)
                     .clip(CircleShape)
                     .background(IosRemoveGray)
@@ -1313,7 +1319,7 @@ private fun SectionGridCell(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = null,
                     tint = Color.White,
-                    modifier = Modifier.size(16.dp),
+                    modifier = Modifier.size(13.dp),
                 )
             }
         }

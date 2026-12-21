@@ -97,7 +97,7 @@ fun GestureDetailScreen(
                 ) {
                     GlassCard(Modifier.fillMaxWidth(), contentPadding = PaddingValues(20.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            IconBadge(gestureIcon(gesture), size = 56.dp, iconSize = 28.dp)
+                            IconBadge(gestureIcon(gesture), size = 48.dp, iconSize = 24.dp)
                             Column(Modifier.weight(1f).padding(start = 16.dp)) {
                                 Text(
                                     text = if (current == null) "Not set" else "Currently set to",

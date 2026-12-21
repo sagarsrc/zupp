@@ -98,7 +98,7 @@ fun PaneAppPickerSheet(
                 Column(Modifier.weight(1f)) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleMedium,
                         color = ZuppColors.Text,
                     )
                     Text(
@@ -114,18 +114,18 @@ fun PaneAppPickerSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 10.dp)
+                    .padding(horizontal = 20.dp, vertical = 8.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .background(ZuppColors.PanelHi)
                     .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(24.dp))
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                    .padding(horizontal = 14.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Search,
                     contentDescription = null,
                     tint = ZuppColors.Muted,
-                    modifier = Modifier.size(20.dp),
+                    modifier = Modifier.size(18.dp),
                 )
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
@@ -155,9 +155,9 @@ fun PaneAppPickerSheet(
                 state = androidx.compose.foundation.lazy.grid.rememberLazyGridState(),
                 columns = GridCells.Fixed(4),
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
-                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 28.dp),
+                contentPadding = PaddingValues(start = 12.dp, end = 12.dp, bottom = 24.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 items(filtered, key = { it.key }) { app ->
                     val label = app.label.trim().ifEmpty { app.packageName }
@@ -166,17 +166,17 @@ fun PaneAppPickerSheet(
                         modifier = Modifier
                             .clip(RoundedCornerShape(18.dp))
                             .clickable(role = Role.Button) { onToggle(app) }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 6.dp),
                         horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
-                        Box(Modifier.size(56.dp)) {
+                        Box(Modifier.size(50.dp)) {
                             Box(
                                 modifier = Modifier
                                     .matchParentSize()
-                                    .clip(RoundedCornerShape(18.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .then(
-                                        if (onPane) Modifier.border(2.dp, ZuppColors.Accent, RoundedCornerShape(18.dp))
+                                        if (onPane) Modifier.border(2.dp, ZuppColors.Accent, RoundedCornerShape(16.dp))
                                         else Modifier,
                                     ),
                                 contentAlignment = Alignment.Center,
@@ -209,7 +209,7 @@ fun PaneAppPickerSheet(
                                     tint = ZuppColors.Accent,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .size(20.dp),
+                                        .size(18.dp),
                                 )
                             }
                         }

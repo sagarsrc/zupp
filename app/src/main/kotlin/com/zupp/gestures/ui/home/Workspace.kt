@@ -350,7 +350,7 @@ fun Workspace(
                         .clip(RoundedCornerShape(50))
                         .background(if (hoveredRemove) ZuppColors.Danger else ZuppColors.Panel)
                         .border(1.dp, ZuppColors.Danger, RoundedCornerShape(50))
-                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                        .padding(horizontal = 11.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {

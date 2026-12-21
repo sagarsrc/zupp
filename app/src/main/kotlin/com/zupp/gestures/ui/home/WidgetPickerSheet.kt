@@ -102,7 +102,7 @@ fun WidgetPickerSheet(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable(role = Role.Button) { onPick(info) }
-                                .padding(horizontal = 20.dp, vertical = 10.dp),
+                                .padding(horizontal = 20.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             if (icon != null) {
@@ -110,23 +110,23 @@ fun WidgetPickerSheet(
                                     bitmap = icon,
                                     contentDescription = null,
                                     modifier = Modifier
-                                        .size(40.dp)
-                                        .clip(RoundedCornerShape(12.dp)),
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp)),
                                 )
                             } else {
                                 IconBadge(
                                     icon = Icons.Rounded.Widgets,
-                                    size = 40.dp,
-                                    iconSize = 20.dp,
+                                    size = 36.dp,
+                                    iconSize = 18.dp,
                                     tint = ZuppColors.Text,
                                     background = ZuppColors.PanelHi,
                                 )
                             }
-                            Spacer(Modifier.width(12.dp))
+                            Spacer(Modifier.width(10.dp))
                             Column(Modifier.weight(1f)) {
                                 Text(
                                     text = label,
-                                    style = MaterialTheme.typography.titleMedium,
+                                    style = MaterialTheme.typography.titleSmall,
                                     color = ZuppColors.Text,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,

@@ -21,7 +21,7 @@ import androidx.compose.ui.unit.dp
 import com.zupp.gestures.ui.theme.ZuppColors
 
 /**
- * Round 44dp settings gear. Each pane places its own instance in its header row so it slides
+ * Round 40dp settings gear. Each pane places its own instance in its header row so it slides
  * with the pane and shares the 20dp right gutter (and sits in the same row as the drawer's
  * search pill).
  */
@@ -32,7 +32,7 @@ internal fun PaneGear(
 ) {
     Box(
         modifier = modifier
-            .size(44.dp)
+            .size(40.dp)
             .clip(CircleShape)
             .background(ZuppColors.PanelHi)
             .border(1.dp, ZuppColors.Stroke, CircleShape)
@@ -47,7 +47,7 @@ internal fun PaneGear(
             imageVector = Icons.Rounded.Settings,
             contentDescription = null,
             tint = ZuppColors.Text,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
     }
 }

@@ -452,13 +452,13 @@ fun AppDrawer(
                     ) {
                         Text(
                             text = "Done",
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelMedium,
                             color = ZuppColors.Ink,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .background(ZuppColors.Accent)
                                 .clickable(onClick = { editMode = false })
-                                .padding(horizontal = 18.dp, vertical = 9.dp),
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
                         )
                         Text(
                             text = "Tap × to remove an app · tap empty space to finish",
@@ -717,16 +717,16 @@ private fun SearchPill(
                 indication = null,
                 onClick = onSearch,
             )
-            .padding(horizontal = 16.dp, vertical = 13.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
             tint = ZuppColors.Muted,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
-        Spacer(Modifier.width(10.dp))
+        Spacer(Modifier.width(8.dp))
         Text(
             text = "Search apps",
             style = MaterialTheme.typography.bodyMedium,

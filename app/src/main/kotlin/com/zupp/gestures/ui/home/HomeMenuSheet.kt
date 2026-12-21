@@ -57,7 +57,7 @@ fun HomeMenuSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .padding(bottom = 28.dp),
+                .padding(bottom = 20.dp),
         ) {
             Text(
                 text = "Home screen",
@@ -143,13 +143,13 @@ private fun HomeMenuRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 8.dp, vertical = 10.dp),
+            .padding(horizontal = 8.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconBadge(icon = icon, size = 40.dp, iconSize = 20.dp, tint = ZuppColors.Text, background = ZuppColors.PanelHi)
-        Spacer(Modifier.width(12.dp))
+        IconBadge(icon = icon, size = 36.dp, iconSize = 18.dp, tint = ZuppColors.Text, background = ZuppColors.PanelHi)
+        Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.titleMedium, color = ZuppColors.Text)
+            Text(title, style = MaterialTheme.typography.titleSmall, color = ZuppColors.Text)
             Spacer(Modifier.height(2.dp))
             Text(subtitle, style = MaterialTheme.typography.bodySmall, color = ZuppColors.Muted)
         }

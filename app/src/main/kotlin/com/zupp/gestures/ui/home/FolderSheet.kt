@@ -155,9 +155,9 @@ fun FolderSheet(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth(),
-                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     item(key = "add-apps") {
                         AddAppsTile(onClick = { showAppPicker = true })
@@ -187,6 +187,7 @@ fun FolderSheet(
                                 themedIcons = themedIcons,
                                 badge = badges[app.packageName] ?: 0,
                                 showBadge = showBadges,
+                                size = 48.dp,
                             )
                             Text(
                                 text = label,
@@ -306,7 +307,7 @@ private fun AddAppsTile(onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(16.dp))
             .clickable(role = Role.Button, onClick = onClick)
             .padding(vertical = 2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -314,17 +315,17 @@ private fun AddAppsTile(onClick: () -> Unit) {
     ) {
         Box(
             modifier = Modifier
-                .size(52.dp)
-                .clip(RoundedCornerShape(18.dp))
+                .size(48.dp)
+                .clip(RoundedCornerShape(16.dp))
                 .background(ZuppColors.PanelHi)
-                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(18.dp)),
+                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(16.dp)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Add,
                 contentDescription = null,
                 tint = ZuppColors.Accent,
-                modifier = Modifier.size(26.dp),
+                modifier = Modifier.size(22.dp),
             )
         }
         Text(

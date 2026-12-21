@@ -85,16 +85,16 @@ fun OnboardingScreen(
                 }
                 when (page) {
                     0 -> SetupPage(actions = {
-                        PrimaryButton("Get started", next, Modifier.fillMaxWidth())
+                        PrimaryButton("Get started", next, Modifier.widthIn(min = 190.dp, max = 300.dp))
                     }) {
                         Image(
                             painter = painterResource(id = R.drawable.ic_zupp_logo),
                             contentDescription = "Zupp",
                             modifier = Modifier
-                                .size(84.dp)
-                                .clip(RoundedCornerShape(22.dp)),
+                                .size(68.dp)
+                                .clip(RoundedCornerShape(18.dp)),
                         )
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(6.dp))
                         Text(
                             "Your home screen, all gestures.",
                             style = MaterialTheme.typography.headlineSmall,
@@ -135,16 +135,20 @@ fun OnboardingScreen(
                             PrimaryButton(
                                 text = "Set Zupp as default launcher",
                                 onClick = onRequestDefaultLauncher,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.widthIn(min = 190.dp, max = 320.dp),
                             )
-                            Spacer(Modifier.height(10.dp))
+                            Spacer(Modifier.height(8.dp))
                         }
-                        GhostButton("Try the gesture pad", onOpenPractice, Modifier.fillMaxWidth())
-                        Spacer(Modifier.height(10.dp))
+                        GhostButton(
+                            "Try the gesture pad",
+                            onOpenPractice,
+                            Modifier.widthIn(min = 190.dp, max = 300.dp),
+                        )
+                        Spacer(Modifier.height(8.dp))
                         PrimaryButton(
                             text = "Start using Zupp",
                             onClick = onDone,
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.widthIn(min = 190.dp, max = 300.dp),
                             enabled = isDefaultLauncher,
                         )
                         TextButton(onClick = onOpenHomeSettings) {
@@ -159,8 +163,8 @@ fun OnboardingScreen(
                                 "Practice now, or finish setup later from the Settings pill on your home screen."
                             },
                         )
-                        Spacer(Modifier.height(24.dp))
-                        GlassCard(contentPadding = PaddingValues(horizontal = 20.dp)) {
+                        Spacer(Modifier.height(18.dp))
+                        GlassCard(contentPadding = PaddingValues(horizontal = 16.dp)) {
                             ChecklistRow("Default launcher", isDefaultLauncher)
                             ZuppDivider()
                             ChecklistRow("Accessibility", isAccessibilityEnabled)
@@ -193,13 +197,13 @@ private fun SetupPage(
     ) {
         Column(
             modifier = Modifier.weight(1f).widthIn(max = 480.dp).fillMaxWidth()
-                .verticalScroll(rememberScrollState()).padding(vertical = 24.dp),
+                .verticalScroll(rememberScrollState()).padding(vertical = 16.dp),
             verticalArrangement = Arrangement.Center,
         ) {
             content()
         }
         Column(
-            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(top = 12.dp),
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(top = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             actions()
@@ -222,14 +226,14 @@ private fun PermissionPage(
 ) {
     SetupPage(actions = {
         if (ready) {
-            PrimaryButton("Continue", onNext, Modifier.fillMaxWidth())
+            PrimaryButton("Continue", onNext, Modifier.widthIn(min = 190.dp, max = 300.dp))
             if (readyActionLabel != null && onReadyAction != null) {
                 TextButton(onClick = onReadyAction) {
                     Text(readyActionLabel, color = ZuppColors.Text)
                 }
             }
         } else {
-            PrimaryButton(requestLabel, onRequest, Modifier.fillMaxWidth())
+            PrimaryButton(requestLabel, onRequest, Modifier.widthIn(min = 190.dp, max = 320.dp))
             TextButton(onClick = onNext) {
                 Text("Skip for now", color = ZuppColors.Text)
             }
@@ -240,11 +244,11 @@ private fun PermissionPage(
             }
         }
     }) {
-        IconBadge(icon, size = 64.dp, iconSize = 32.dp)
-        Spacer(Modifier.height(24.dp))
+        IconBadge(icon, size = 52.dp, iconSize = 26.dp)
+        Spacer(Modifier.height(18.dp))
         PageTitle(title)
         Description(description)
-        Spacer(Modifier.height(20.dp))
+        Spacer(Modifier.height(16.dp))
         StatusPill(if (ready) "Ready" else "Needed", active = ready)
         if (footnote != null) {
             Text(
@@ -262,7 +266,7 @@ private fun PageTitle(title: String) {
     Text(
         title,
         modifier = Modifier.semantics { heading() },
-        style = MaterialTheme.typography.headlineLarge,
+        style = MaterialTheme.typography.headlineMedium,
         color = ZuppColors.Text,
     )
 }
@@ -271,8 +275,8 @@ private fun PageTitle(title: String) {
 private fun Description(text: String) {
     Text(
         text,
-        modifier = Modifier.padding(top = 12.dp),
-        style = MaterialTheme.typography.bodyLarge,
+        modifier = Modifier.padding(top = 10.dp),
+        style = MaterialTheme.typography.bodyMedium,
         color = ZuppColors.Muted,
     )
 }
@@ -281,7 +285,7 @@ private fun Description(text: String) {
 private fun ChecklistRow(title: String, ready: Boolean) {
     Row(
         modifier = Modifier.fillMaxWidth().semantics(mergeDescendants = true) {}
-            .padding(vertical = 18.dp),
+            .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -302,15 +306,15 @@ private fun ChecklistRow(title: String, ready: Boolean) {
 @Composable
 private fun PageIndicator(current: Int, count: Int) {
     Row(
-        modifier = Modifier.padding(vertical = 24.dp)
+        modifier = Modifier.padding(vertical = 16.dp)
             .semantics { contentDescription = "Page ${current + 1} of $count" },
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         repeat(count) { index ->
             val selected = index == current
-            val width by animateDpAsState(if (selected) 24.dp else 8.dp, label = "Page dot")
+            val width by animateDpAsState(if (selected) 18.dp else 6.dp, label = "Page dot")
             Spacer(
-                Modifier.size(width, 8.dp)
+                Modifier.size(width, 6.dp)
                     .background(if (selected) ZuppColors.Accent else ZuppColors.Muted, CircleShape),
             )
         }

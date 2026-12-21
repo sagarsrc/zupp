@@ -187,7 +187,7 @@ private fun PracticeLog(
             PrimaryButton(
                 text = "Run action",
                 onClick = { onTrigger(latest) },
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                modifier = Modifier.padding(top = 10.dp),
             )
         }
         LazyColumn(
@@ -248,18 +248,18 @@ private fun GestureChip(gesture: GestureId, detected: Boolean, latest: Boolean, 
     val shape = MaterialTheme.shapes.small
     Row(
         modifier = modifier
-            .heightIn(min = 56.dp)
+            .heightIn(min = 46.dp)
             .background(if (latest) ZuppColors.PanelHi else ZuppColors.Panel, shape)
             .border(1.dp, if (latest) ZuppColors.Accent else ZuppColors.Stroke, shape)
             .semantics(mergeDescendants = true) {}
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            .padding(horizontal = 8.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Icon(
             gestureIcon(gesture),
             contentDescription = null,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
             tint = if (latest) ZuppColors.Accent else ZuppColors.Muted,
         )
         Text(

@@ -152,7 +152,7 @@ fun DockEditorSheet(
                     LazyColumn(
                         modifier = Modifier.fillMaxWidth().weight(1f, fill = false).heightIn(max = 440.dp),
                         contentPadding = PaddingValues(vertical = 4.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         items(
                             items = filtered,
@@ -207,7 +207,7 @@ fun DockEditorSheet(
             PrimaryButton(
                 text = "Done",
                 onClick = { onSave(selected.toList()) },
-                modifier = Modifier.fillMaxWidth().padding(top = 12.dp),
+                modifier = Modifier.padding(top = 10.dp),
             )
         }
     }

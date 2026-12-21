@@ -140,8 +140,8 @@ internal fun PickerSearchField(
             .clip(RoundedCornerShape(50))
             .background(ZuppColors.Panel)
             .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
-            .padding(start = 16.dp, end = 4.dp)
-            .heightIn(min = 52.dp),
+            .padding(start = 14.dp, end = 4.dp)
+            .heightIn(min = 44.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -149,7 +149,7 @@ internal fun PickerSearchField(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
             tint = ZuppColors.Muted,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
         )
         BasicTextField(
             value = value,
@@ -158,14 +158,14 @@ internal fun PickerSearchField(
                 .weight(1f)
                 .semantics { contentDescription = description },
             singleLine = true,
-            textStyle = MaterialTheme.typography.bodyLarge.copy(color = ZuppColors.Text),
+            textStyle = MaterialTheme.typography.bodyMedium.copy(color = ZuppColors.Text),
             cursorBrush = SolidColor(ZuppColors.Accent),
             decorationBox = { inner ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.CenterStart) {
                     if (value.isEmpty()) {
                         Text(
                             text = placeholder,
-                            style = MaterialTheme.typography.bodyLarge,
+                            style = MaterialTheme.typography.bodyMedium,
                             color = ZuppColors.Muted,
                             maxLines = 1,
                         )
@@ -216,19 +216,19 @@ internal fun PickerRowCard(
             }
             .then(if (enabled) Modifier else Modifier.alpha(0.45f)),
         onClick = if (enabled) onClick else null,
-        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-        shape = RoundedCornerShape(20.dp),
+        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+        shape = RoundedCornerShape(16.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
             PickerIcon(icon = icon, label = label)
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleSmall,
                     color = ZuppColors.Text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -254,7 +254,7 @@ internal fun PickerIcon(
     icon: ImageBitmap?,
     label: String,
     modifier: Modifier = Modifier,
-    size: Dp = 44.dp,
+    size: Dp = 38.dp,
 ) {
     val shape = RoundedCornerShape(size * 0.32f)
     if (icon != null) {
