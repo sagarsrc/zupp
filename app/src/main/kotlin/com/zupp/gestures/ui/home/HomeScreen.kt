@@ -204,6 +204,7 @@ fun HomeScreen(
             drawerPane = pages.size + 1,
             allowGroupSwipeDown = !libraryEditMode && !librarySearchActive,
             allowSwipeUp = !extraUpSwipeBound && !libraryEditMode && !librarySearchActive,
+            allowDoubleTapSwipe = !libraryEditMode && !librarySearchActive,
             hapticsEnabled = state.hapticsEnabled,
             onGesture = gestureDispatch,
             onGroupsSwipeDown = { groupsSearchRequest++ },

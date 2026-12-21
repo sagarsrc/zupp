@@ -25,10 +25,15 @@ import kotlin.math.abs
  *    including touches that start over cards, icons or scrollable lists, using the same
  *    [GestureEngine] thresholds as the practice screen;
  *  - single-finger swipe up on any pane except the App Drawer (dispatches SWIPE_UP);
- *  - single-finger swipe down on the Groups pane (opens the group search).
+ *  - single-finger swipe down on the Groups pane (opens the group search);
+ *  - double tap + swipe up/down (dispatches DOUBLE_TAP_SWIPE_UP / DOUBLE_TAP_SWIPE_DOWN).
  *
  * Touches are only consumed once the gesture is committed, so taps, long-presses, drags and
  * scrolling keep working. Long-press drags (movement after the long-press delay) are ignored.
+ *
+ * Double-tap-swipe is resolved here (not left to [com.zupp.gestures.core.gesture.GestureView]):
+ * consuming the second touch once it commits as a swipe would cancel the legacy view before it
+ * reaches the 56 dp swipe threshold, so the double-tap-swipe gesture never fired on Home.
  */
 @Composable
 internal fun Modifier.homeGestureLayer(
@@ -36,6 +41,7 @@ internal fun Modifier.homeGestureLayer(
     drawerPane: Int,
     allowGroupSwipeDown: Boolean,
     allowSwipeUp: Boolean,
+    allowDoubleTapSwipe: Boolean,
     hapticsEnabled: Boolean,
     onGesture: (GestureId) -> Unit,
     onGroupsSwipeDown: () -> Unit,
@@ -46,6 +52,7 @@ internal fun Modifier.homeGestureLayer(
     val currentDrawerPane = rememberUpdatedState(drawerPane)
     val currentAllowGroupSwipeDown = rememberUpdatedState(allowGroupSwipeDown)
     val currentAllowSwipeUp = rememberUpdatedState(allowSwipeUp)
+    val currentAllowDoubleTapSwipe = rememberUpdatedState(allowDoubleTapSwipe)
     val currentHaptics = rememberUpdatedState(hapticsEnabled)
     val view = LocalView.current
     val density = LocalDensity.current.density
@@ -54,6 +61,10 @@ internal fun Modifier.homeGestureLayer(
         val engine = GestureEngine(density)
         val swipeMinPx = 56f * density
         val commitPx = 20f * density
+        val tapSlopPx = 16f * density
+        val doubleTapSlopPx = 40f * density
+        val tapMaxDurationMs = 260L
+        val doubleTapTimeoutMs = 320L
         // Movement after the long-press delay belongs to an icon/card drag, not a swipe.
         val longPressGuardMs = 450L
 
@@ -74,6 +85,11 @@ internal fun Modifier.homeGestureLayer(
             var downAt = 0L
             var committed: GestureId? = null
             var groupSwipe = false
+            // First-tap state for DOUBLE_TAP_SWIPE_*; mirrors GestureThresholds defaults.
+            var hasPendingTap = false
+            var pendingTapAt = 0L
+            var pendingTapPoint = Offset.Zero
+            var doubleTapArmed = false
 
             while (true) {
                 val event = awaitPointerEvent(PointerEventPass.Initial)
@@ -96,6 +112,8 @@ internal fun Modifier.homeGestureLayer(
                         trackedId = null
                         committed = null
                         groupSwipe = false
+                        hasPendingTap = false
+                        doubleTapArmed = false
                         engine.reset()
                         val samples = pressed.map {
                             PointerSample(it.id.value.toInt(), it.position.x, it.position.y)
@@ -131,6 +149,12 @@ internal fun Modifier.homeGestureLayer(
                         downAt = change.uptimeMillis
                         committed = null
                         groupSwipe = false
+                        val armed = hasPendingTap &&
+                            change.uptimeMillis - pendingTapAt <= doubleTapTimeoutMs &&
+                            (change.position - pendingTapPoint).getDistance() <= doubleTapSlopPx
+                        doubleTapArmed = armed
+                        // Any new touch replaces stale pending-tap state.
+                        hasPendingTap = false
                     }
                     if (change.id == trackedId) {
                         val dx = change.position.x - start.x
@@ -139,13 +163,21 @@ internal fun Modifier.homeGestureLayer(
                         if (committed == null) {
                             val vertical = abs(dy) >= commitPx && abs(dy) > abs(dx) * 1.2f
                             if (vertical && elapsed <= longPressGuardMs) {
-                                val onDrawer = currentPane.value == currentDrawerPane.value
-                                val onGroups = currentPane.value == 0
-                                if (dy < 0f && !onDrawer && currentAllowSwipeUp.value) {
-                                    committed = GestureId.SWIPE_UP
-                                } else if (dy > 0f && onGroups && currentAllowGroupSwipeDown.value) {
-                                    committed = GestureId.SWIPE_DOWN
-                                    groupSwipe = true
+                                if (doubleTapArmed && currentAllowDoubleTapSwipe.value) {
+                                    committed = if (dy < 0f) {
+                                        GestureId.DOUBLE_TAP_SWIPE_UP
+                                    } else {
+                                        GestureId.DOUBLE_TAP_SWIPE_DOWN
+                                    }
+                                } else {
+                                    val onDrawer = currentPane.value == currentDrawerPane.value
+                                    val onGroups = currentPane.value == 0
+                                    if (dy < 0f && !onDrawer && currentAllowSwipeUp.value) {
+                                        committed = GestureId.SWIPE_UP
+                                    } else if (dy > 0f && onGroups && currentAllowGroupSwipeDown.value) {
+                                        committed = GestureId.SWIPE_DOWN
+                                        groupSwipe = true
+                                    }
                                 }
                             }
                         }
@@ -156,25 +188,37 @@ internal fun Modifier.homeGestureLayer(
                 } else if (count == 0) {
                     val tracked = trackedId
                     val commit = committed
-                    if (tracked != null && commit != null) {
+                    if (tracked != null) {
                         val upChange = event.changes.firstOrNull { it.id == tracked }
                         if (upChange != null) {
                             val dy = upChange.position.y - start.y
                             val dx = upChange.position.x - start.x
-                            event.changes.forEach { it.consume() }
-                            if (abs(dy) >= swipeMinPx && abs(dy) > abs(dx) * 1.2f) {
-                                haptic()
-                                if (groupSwipe) {
-                                    currentOnGroupsSwipeDown.value()
-                                } else {
-                                    currentOnGesture.value(commit)
+                            val elapsed = upChange.uptimeMillis - downAt
+                            if (commit != null) {
+                                event.changes.forEach { it.consume() }
+                                if (abs(dy) >= swipeMinPx && abs(dy) > abs(dx) * 1.2f) {
+                                    haptic()
+                                    if (groupSwipe) {
+                                        currentOnGroupsSwipeDown.value()
+                                    } else {
+                                        currentOnGesture.value(commit)
+                                    }
                                 }
+                            } else if (!doubleTapArmed &&
+                                elapsed <= tapMaxDurationMs &&
+                                (upChange.position - start).getDistance() <= tapSlopPx
+                            ) {
+                                // Remember a clean tap so the next touch can resolve double-tap-swipe.
+                                hasPendingTap = true
+                                pendingTapAt = upChange.uptimeMillis
+                                pendingTapPoint = upChange.position
                             }
                         }
                     }
                     trackedId = null
                     committed = null
                     groupSwipe = false
+                    doubleTapArmed = false
                 }
             }
         }
