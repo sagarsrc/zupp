@@ -606,6 +606,7 @@ fun AppLibraryPage(
     // ---- Folder overlay (centered modal card) ----
     if (openGroup != null) {
         var moveTarget by remember(openGroup.name) { mutableStateOf<AppInfo?>(null) }
+        var showAddApps by remember(openGroup.name) { mutableStateOf(false) }
         var modalEdit by remember(openGroup.name) { mutableStateOf(openGroupEdit) }
         var appDragFrom by remember(openGroup.name) { mutableStateOf<Int?>(null) }
         var appDragOffset by remember(openGroup.name) { mutableStateOf(Offset.Zero) }
@@ -672,6 +673,11 @@ fun AppLibraryPage(
                             )
                         }
                         SmallChip(
+                            text = "＋ Add apps",
+                            primary = !modalEdit,
+                            onClick = { showAddApps = true },
+                        )
+                        SmallChip(
                             text = if (modalEdit) "Done" else "Edit",
                             primary = modalEdit,
                             onClick = {
@@ -689,11 +695,7 @@ fun AppLibraryPage(
                     }
                     if (openGroup.apps.isEmpty()) {
                         Text(
-                            text = if (modalEdit) {
-                                "No apps here. Long-press an app in another folder and move it here."
-                            } else {
-                                "No apps in this folder yet. Open another folder and move an app here."
-                            },
+                            text = "No apps in this folder yet. Tap ＋ Add apps to pick some.",
                             modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp).padding(bottom = 20.dp),
                             style = MaterialTheme.typography.bodyMedium,
                             color = ZuppColors.Muted,
@@ -808,6 +810,26 @@ fun AppLibraryPage(
                     moveTarget = null
                 },
                 onDismiss = { moveTarget = null },
+            )
+        }
+
+        if (showAddApps) {
+            PaneAppPickerSheet(
+                apps = apps,
+                existingKeys = openGroup.apps.map { it.key }.toSet(),
+                themedIcons = themedIcons,
+                title = "Add apps to ${openGroup.name}",
+                selectedHint = "Tap to add or remove · ${openGroup.apps.size} in this folder",
+                selectedContentDescription = "In this folder",
+                onToggle = { app ->
+                    val inFolder = openGroup.apps.any { it.key == app.key }
+                    if (inFolder) {
+                        onSetSection(app.packageName, StockLayouts.SECTION_NONE)
+                    } else {
+                        onSetSection(app.packageName, openGroup.name)
+                    }
+                },
+                onDismiss = { showAddApps = false },
             )
         }
     }

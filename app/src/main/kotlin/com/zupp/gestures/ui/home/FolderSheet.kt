@@ -3,6 +3,7 @@ package com.zupp.gestures.ui.home
 import android.view.HapticFeedbackConstants
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
@@ -13,10 +14,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material3.AlertDialog
@@ -40,12 +43,15 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.zupp.gestures.core.model.GestureId
 import com.zupp.gestures.data.AppInfo
+import com.zupp.gestures.data.AppRef
 import com.zupp.gestures.data.HomeItem
+import com.zupp.gestures.ui.components.PrimaryButton
 import com.zupp.gestures.ui.components.ZuppBackground
 import com.zupp.gestures.ui.components.ZuppTopBar
 import com.zupp.gestures.ui.theme.ZuppColors
@@ -57,6 +63,7 @@ private const val SheetLongPressMillis = 400L
 fun FolderSheet(
     folder: HomeItem.Folder,
     appsByKey: Map<String, AppInfo>,
+    allApps: List<AppInfo>,
     badges: Map<String, Int>,
     showBadges: Boolean,
     themedIcons: Boolean,
@@ -64,11 +71,13 @@ fun FolderSheet(
     onLongPressApp: (AppInfo) -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
     onRename: (String) -> Unit,
+    onChangeApps: (List<AppRef>) -> Unit,
     onRemove: () -> Unit,
     onDismiss: () -> Unit,
 ) {
     var showRename by remember { mutableStateOf(false) }
     var showRemove by remember { mutableStateOf(false) }
+    var showAppPicker by remember { mutableStateOf(false) }
     var renameText by remember { mutableStateOf(folder.name) }
 
     val apps = remember(folder.apps, appsByKey) {
@@ -83,8 +92,20 @@ fun FolderSheet(
         ) {
             ZuppTopBar(
                 title = folder.name.ifBlank { "Folder" },
+                subtitle = when (apps.size) {
+                    0 -> "Empty folder"
+                    1 -> "1 app"
+                    else -> "${apps.size} apps"
+                },
                 onBack = onDismiss,
                 actions = {
+                    IconButton(onClick = { showAppPicker = true }) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = "Add apps to folder",
+                            tint = ZuppColors.Accent,
+                        )
+                    }
                     IconButton(
                         onClick = {
                             renameText = folder.name
@@ -108,18 +129,24 @@ fun FolderSheet(
             )
 
             if (apps.isEmpty()) {
-                Box(
+                Column(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
                         .padding(horizontal = 40.dp),
-                    contentAlignment = Alignment.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp, Alignment.CenterVertically),
                 ) {
                     Text(
-                        text = "This folder is empty. It disappears if you remove it.",
+                        text = "This folder is empty. Add apps to it, or remove the folder.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = ZuppColors.Muted,
                         textAlign = TextAlign.Center,
+                    )
+                    PrimaryButton(
+                        text = "Add apps",
+                        icon = Icons.Rounded.Add,
+                        onClick = { showAppPicker = true },
                     )
                 }
             } else {
@@ -132,6 +159,9 @@ fun FolderSheet(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
+                    item(key = "add-apps") {
+                        AddAppsTile(onClick = { showAppPicker = true })
+                    }
                     itemsIndexed(
                         items = apps,
                         key = { index, app -> "${app.key}#$index" },
@@ -172,6 +202,28 @@ fun FolderSheet(
                 }
             }
         }
+    }
+
+    if (showAppPicker) {
+        val folderName = folder.name.ifBlank { "folder" }
+        PaneAppPickerSheet(
+            apps = allApps,
+            existingKeys = folder.apps.map { it.key }.toSet(),
+            themedIcons = themedIcons,
+            title = "Add apps to $folderName",
+            selectedHint = "Tap to add or remove · ${folder.apps.size} in this folder",
+            selectedContentDescription = "In this folder",
+            onToggle = { app ->
+                val inFolder = folder.apps.any { it.key == app.key }
+                val next = if (inFolder) {
+                    folder.apps.filterNot { it.key == app.key }
+                } else {
+                    folder.apps + app.ref
+                }
+                onChangeApps(next)
+            },
+            onDismiss = { showAppPicker = false },
+        )
     }
 
     if (showRename) {
@@ -245,6 +297,44 @@ fun FolderSheet(
                 }
             },
             containerColor = ZuppColors.Panel,
+        )
+    }
+}
+
+@Composable
+private fun AddAppsTile(onClick: () -> Unit) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(vertical = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(52.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .background(ZuppColors.PanelHi)
+                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(18.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Add,
+                contentDescription = null,
+                tint = ZuppColors.Accent,
+                modifier = Modifier.size(26.dp),
+            )
+        }
+        Text(
+            text = "Add apps",
+            style = MaterialTheme.typography.labelMedium,
+            color = ZuppColors.Accent,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth(),
         )
     }
 }

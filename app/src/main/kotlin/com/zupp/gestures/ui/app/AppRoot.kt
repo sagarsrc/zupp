@@ -22,18 +22,33 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Folder
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -123,6 +138,8 @@ private enum class Screen { HOME, SETTINGS, ONBOARDING, PRACTICE }
 private enum class Overlay { NONE, SEARCH }
 
 private data class OpenFolder(val pageId: String, val folderId: String)
+
+private data class FolderChoice(val folderId: String, val name: String, val pageIndex: Int)
 
 private tailrec fun Context.findActivity(): MainActivity? = when (this) {
     is MainActivity -> this
@@ -237,7 +254,15 @@ fun AppRoot(settings: SettingsRepository) {
     var appPickerPage by remember { mutableStateOf<Int?>(null) }
     var pendingWidget by remember { mutableStateOf<PendingWidget?>(null) }
     var contextMenuApp by remember { mutableStateOf<AppInfo?>(null) }
+    var addToFolderApp by remember { mutableStateOf<AppInfo?>(null) }
     var openFolder by remember { mutableStateOf<OpenFolder?>(null) }
+    val folderChoices = remember(workspace.pages) {
+        workspace.pages.flatMapIndexed { index, page ->
+            page.cells.filterIsInstance<HomeItem.Folder>().map { folder ->
+                FolderChoice(folder.itemId, folder.name, index)
+            }
+        }
+    }
     val settingsListState: LazyListState = rememberLazyListState()
 
     var isDefaultLauncher by remember { mutableStateOf(PermissionChecker.isDefaultLauncher(context)) }
@@ -613,10 +638,11 @@ fun AppRoot(settings: SettingsRepository) {
         when {
             screen == Screen.ONBOARDING -> Unit // never skip first-run setup from a Home press
             screen == Screen.PRACTICE && practiceFrom == Screen.ONBOARDING -> screen = Screen.ONBOARDING
-            openFolder != null || showHomeMenu || contextMenuApp != null -> {
+            openFolder != null || showHomeMenu || contextMenuApp != null || addToFolderApp != null -> {
                 openFolder = null
                 showHomeMenu = false
                 contextMenuApp = null
+                addToFolderApp = null
             }
             screen == Screen.HOME && overlay == Overlay.NONE && detailGestureName == null && !showDockEditor -> {
                 if (homeEditMode) {
@@ -920,6 +946,7 @@ fun AppRoot(settings: SettingsRepository) {
             FolderSheet(
                 folder = folderItem,
                 appsByKey = appsByKey,
+                allApps = apps,
                 badges = badges,
                 showBadges = showBadges,
                 themedIcons = themedIcons,
@@ -929,6 +956,9 @@ fun AppRoot(settings: SettingsRepository) {
                 },
                 onLongPressApp = { app -> contextMenuApp = app },
                 onIconSwipe = { gesture, _ -> executeGesture(gesture) },
+                onChangeApps = { refs ->
+                    workspaceRepository.setFolderApps(folderRef.folderId, refs)
+                },
                 onRename = { name ->
                     val updated = workspace.pages.map { page ->
                         if (page.id != folderRef.pageId) page
@@ -1078,6 +1108,11 @@ fun AppRoot(settings: SettingsRepository) {
                         addToHome(app)
                     }
                 },
+                onAddToFolder = if (folderChoices.isNotEmpty()) {
+                    { app -> addToFolderApp = app }
+                } else {
+                    null
+                },
                 onRemoveFromHome = if (workspaceRepository.isAppOnHome(menuApp.ref)) {
                     { app ->
                         contextMenuApp = null
@@ -1087,6 +1122,73 @@ fun AppRoot(settings: SettingsRepository) {
                     }
                 } else {
                     null
+                },
+            )
+        }
+
+        // "Add to folder" picker from any app long-press menu (drawer, search, home).
+        val folderTarget = addToFolderApp
+        if (folderTarget != null) {
+            AlertDialog(
+                onDismissRequest = { addToFolderApp = null },
+                containerColor = ZuppColors.Panel,
+                titleContentColor = ZuppColors.Text,
+                textContentColor = ZuppColors.Muted,
+                title = { Text("Add to folder") },
+                text = {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        folderChoices.forEach { folder ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        val label = folderTarget.label.ifBlank { folderTarget.packageName }
+                                        val target = folder.name.ifBlank { "folder" }
+                                        val added = workspaceRepository.addAppToFolder(
+                                            folder.folderId,
+                                            folderTarget.ref,
+                                        )
+                                        addToFolderApp = null
+                                        if (added) {
+                                            notify("$label added to $target")
+                                        } else {
+                                            notify("$label is already in $target")
+                                        }
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Folder,
+                                    contentDescription = null,
+                                    tint = ZuppColors.Accent,
+                                )
+                                Column(Modifier.weight(1f)) {
+                                    Text(
+                                        text = folder.name.ifBlank { "Folder" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = ZuppColors.Text,
+                                    )
+                                    Text(
+                                        text = if (folder.pageIndex == 0) "Home pane" else "Pane ${folder.pageIndex + 1}",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = ZuppColors.Muted,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { addToFolderApp = null }) {
+                        Text("Cancel", color = ZuppColors.Muted)
+                    }
                 },
             )
         }

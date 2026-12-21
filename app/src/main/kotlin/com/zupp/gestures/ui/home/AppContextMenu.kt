@@ -20,6 +20,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.RemoveCircleOutline
 import androidx.compose.material3.CircularProgressIndicator
@@ -85,6 +86,7 @@ fun AppContextMenu(
     onUninstall: (AppInfo) -> Unit,
     onLaunchShortcut: (ShortcutInfo) -> Unit,
     onAddToHome: ((AppInfo) -> Unit)? = null,
+    onAddToFolder: ((AppInfo) -> Unit)? = null,
     onRemoveFromHome: ((AppInfo) -> Unit)? = null,
 ) {
     val context = LocalContext.current
@@ -153,6 +155,16 @@ fun AppContextMenu(
                     onClick = {
                         onDismiss()
                         onRemoveFromHome(app)
+                    },
+                )
+            }
+            if (onAddToFolder != null) {
+                MenuRow(
+                    icon = Icons.Rounded.Folder,
+                    label = "Add to folder",
+                    onClick = {
+                        onDismiss()
+                        onAddToFolder(app)
                     },
                 )
             }

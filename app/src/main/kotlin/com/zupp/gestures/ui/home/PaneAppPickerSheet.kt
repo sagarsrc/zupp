@@ -53,8 +53,8 @@ import com.zupp.gestures.data.fuzzyMatchScore
 import com.zupp.gestures.ui.theme.ZuppColors
 
 /**
- * Add/remove apps on the current pane: 4-column app grid with fuzzy search. Tapping an app
- * toggles it on the pane; apps already on the pane show an accent check.
+ * Add/remove apps in a target (a home pane or a folder): 4-column app grid with fuzzy
+ * search. Tapping an app toggles it; selected apps show an accent check.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -64,6 +64,9 @@ fun PaneAppPickerSheet(
     themedIcons: Boolean,
     onToggle: (AppInfo) -> Unit,
     onDismiss: () -> Unit,
+    title: String = "Add apps to pane",
+    selectedHint: String = "Tap to add or remove · ${existingKeys.size} on this pane",
+    selectedContentDescription: String = "On this pane",
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var query by remember { mutableStateOf("") }
@@ -94,12 +97,12 @@ fun PaneAppPickerSheet(
             ) {
                 Column(Modifier.weight(1f)) {
                     Text(
-                        text = "Add apps to pane",
+                        text = title,
                         style = MaterialTheme.typography.titleLarge,
                         color = ZuppColors.Text,
                     )
                     Text(
-                        text = "Tap to add or remove · ${existingKeys.size} on this pane",
+                        text = selectedHint,
                         style = MaterialTheme.typography.bodySmall,
                         color = ZuppColors.Muted,
                     )
@@ -202,7 +205,7 @@ fun PaneAppPickerSheet(
                             if (onPane) {
                                 Icon(
                                     imageVector = Icons.Rounded.CheckCircle,
-                                    contentDescription = "On this pane",
+                                    contentDescription = selectedContentDescription,
                                     tint = ZuppColors.Accent,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)

@@ -279,6 +279,61 @@ class WorkspaceRepository private constructor(context: Context) {
         return removed
     }
 
+    /** Replaces the apps in the folder with [folderId], removing newly added refs from elsewhere on home. */
+    @Synchronized
+    fun setFolderApps(folderId: String, apps: List<AppRef>): Boolean {
+        val current = mutableState.value.normalized()
+        val previousFolder = current.pages
+            .flatMap { it.cells }
+            .filterIsInstance<HomeItem.Folder>()
+            .firstOrNull { it.itemId == folderId } ?: return false
+        val target = apps.distinctBy { it.key }
+        val previousKeys = previousFolder.apps.map { it.key }.toSet()
+        val addedKeys = target.map { it.key }.toSet() - previousKeys
+        val pages = current.pages.map { page ->
+            val cells = page.cells.mapNotNull { item ->
+                when {
+                    item is HomeItem.App && item.ref.key in addedKeys -> null
+                    item is HomeItem.Folder && item.itemId != folderId &&
+                        item.apps.any { it.key in addedKeys } ->
+                        item.copy(apps = item.apps.filter { it.key !in addedKeys })
+                    item is HomeItem.Folder && item.itemId == folderId -> item.copy(apps = target)
+                    else -> item
+                }
+            }
+            page.copy(cells = cells)
+        }
+        persist(WorkspaceState(pages, current.cols, current.rows))
+        return true
+    }
+
+    /** Moves [ref] into the folder with [folderId], removing any existing home placement. */
+    @Synchronized
+    fun addAppToFolder(folderId: String, ref: AppRef): Boolean {
+        val current = mutableState.value.normalized()
+        val folder = current.pages
+            .flatMap { it.cells }
+            .filterIsInstance<HomeItem.Folder>()
+            .firstOrNull { it.itemId == folderId } ?: return false
+        if (folder.apps.any { it.key == ref.key }) return false
+        val pages = current.pages.map { page ->
+            val cells = page.cells.mapNotNull { item ->
+                when {
+                    item is HomeItem.App && item.ref.key == ref.key -> null
+                    item is HomeItem.Folder && item.itemId != folderId &&
+                        item.apps.any { it.key == ref.key } ->
+                        item.copy(apps = item.apps.filter { it.key != ref.key })
+                    item is HomeItem.Folder && item.itemId == folderId ->
+                        item.copy(apps = item.apps + ref)
+                    else -> item
+                }
+            }
+            page.copy(cells = cells)
+        }
+        persist(WorkspaceState(pages, current.cols, current.rows))
+        return true
+    }
+
     /** Changes the home-pane grid size and reflows items into the new grid. */
     @Synchronized
     fun setGrid(cols: Int, rows: Int) {
