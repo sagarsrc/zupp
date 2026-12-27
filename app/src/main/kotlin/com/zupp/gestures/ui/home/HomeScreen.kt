@@ -95,7 +95,6 @@ import com.zupp.gestures.data.HomeItem
 import com.zupp.gestures.data.HomePage
 import com.zupp.gestures.data.WallpaperBackdrop
 import com.zupp.gestures.ui.common.displayTitle
-import com.zupp.gestures.ui.components.ZuppBackground
 import com.zupp.gestures.ui.theme.ZuppColors
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -156,7 +155,6 @@ fun HomeScreen(
     onHomeGesture: (GestureId) -> Unit,
     onOpenSettings: () -> Unit,
     wallpaperEnabled: Boolean = false,
-    wallpaperDim: Float = 0.4f,
     labelShadowStrength: Float = 0.8f,
     logoOnlyHome: Boolean = false,
     onLogoOnlyHomeChange: (Boolean) -> Unit = {},
@@ -211,7 +209,7 @@ fun HomeScreen(
             }
     }
 
-    ZuppBackground(
+    Box(
         modifier.fillMaxSize().homeGestureLayer(
             pane = pane,
             allowGroupSwipeDown = !libraryEditMode && !librarySearchActive,
@@ -222,8 +220,6 @@ fun HomeScreen(
             onGesture = gestureDispatch,
             onGroupsSwipeDown = { groupsSearchRequest++ },
         ),
-        solidBlack = !wallpaperEnabled,
-        wallpaperScrim = if (wallpaperEnabled) WallpaperBackdrop.coerceDim(wallpaperDim) else null,
     ) {
         // Keep the touch surface edge-to-edge. Only interactive controls intercept input.
         AndroidView(
@@ -262,9 +258,7 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                // systemBars + displayCutout only: safeDrawing also includes the IME in this
-                // Compose version, which squeezed the whole home Column (workspace + dock)
-                // above the keyboard whenever Spotlight search opened over Home.
+                // The workspace and dock should not resize with the IME.
                 .systemBarsPadding()
                 .displayCutoutPadding()
                 .semantics {

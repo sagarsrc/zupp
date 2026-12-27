@@ -20,6 +20,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.core.updateTransition
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -108,9 +109,11 @@ import com.zupp.gestures.data.SystemThemeMode
 import com.zupp.gestures.data.ThemedIconsPreference
 import com.zupp.gestures.data.ShortcutInfo
 import com.zupp.gestures.data.ShortcutRepository
+import com.zupp.gestures.data.WallpaperBackdrop
 import com.zupp.gestures.data.WORKSPACE_CELLS
 import com.zupp.gestures.data.WorkspaceRepository
 import com.zupp.gestures.ui.common.displayTitle
+import com.zupp.gestures.ui.components.ZuppBackground
 import com.zupp.gestures.ui.drawer.AppDrawer
 import com.zupp.gestures.ui.home.AppContextMenu
 import com.zupp.gestures.ui.home.FolderSheet
@@ -905,7 +908,19 @@ fun AppRoot(settings: SettingsRepository) {
         pane = pane.coerceIn(0, workspace.pages.size)
     }
 
+    val drawerTransition = updateTransition(drawerOpen && screen == Screen.HOME, label = "appDrawerSheet")
+    // Keep Home out of the composition until the drawer has finished sliding away.
+    val hideHomeContent = overlay == Overlay.SEARCH || drawerTransition.targetState ||
+        drawerTransition.currentState || drawerTransition.isRunning
+
     Box(Modifier.fillMaxSize()) {
+        if (screen == Screen.HOME) {
+            // Transparency reveals only the backdrop, never the workspace or its controls.
+            ZuppBackground(
+                solidBlack = !wallpaperEnabled,
+                wallpaperScrim = if (wallpaperEnabled) WallpaperBackdrop.coerceDim(wallpaperDim) else null,
+            ) {}
+        }
         when {
             screen == Screen.ONBOARDING -> {
                 OnboardingScreen(
@@ -1032,7 +1047,7 @@ fun AppRoot(settings: SettingsRepository) {
                 )
             }
 
-            else -> {
+            !hideHomeContent -> {
                 HomeScreen(
                     state = HomeState(
                         dockApps = dockApps,
@@ -1118,7 +1133,6 @@ fun AppRoot(settings: SettingsRepository) {
                         screen = Screen.SETTINGS
                     },
                     wallpaperEnabled = wallpaperEnabled,
-                    wallpaperDim = wallpaperDim,
                     labelShadowStrength = labelShadowStrength,
                     logoOnlyHome = logoOnlyHome,
                     onLogoOnlyHomeChange = { settings.setLogoOnlyHome(it) },
@@ -1132,7 +1146,7 @@ fun AppRoot(settings: SettingsRepository) {
         val folderItem = folderRef?.let { ref ->
             folderPage?.cells?.firstOrNull { it is HomeItem.Folder && it.itemId == ref.folderId } as? HomeItem.Folder
         }
-        if (folderRef != null && folderPage != null && folderItem != null) {
+        if (!hideHomeContent && folderRef != null && folderPage != null && folderItem != null) {
             FolderSheet(
                 folder = folderItem,
                 appsByKey = appsByKey,
@@ -1188,8 +1202,8 @@ fun AppRoot(settings: SettingsRepository) {
             darkUi,
         )
         val drawerSheetBg = (if (darkUi) Color(0xFF07080B) else Color(0xFFF7F6F2)).copy(alpha = drAlpha)
-        AnimatedVisibility(
-            visible = drawerOpen && screen == Screen.HOME,
+        drawerTransition.AnimatedVisibility(
+            visible = { it },
             enter = slideInVertically(
                 initialOffsetY = { fullHeight -> fullHeight },
                 animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
@@ -1198,7 +1212,6 @@ fun AppRoot(settings: SettingsRepository) {
                 targetOffsetY = { fullHeight -> fullHeight },
                 animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
             ) + fadeOut(tween(160)),
-            label = "appDrawerSheet",
         ) {
             Box(
                 Modifier
