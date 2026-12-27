@@ -95,7 +95,7 @@ fun HomeMenuSheet(
             HomeMenuRow(
                 icon = Icons.Rounded.Add,
                 title = "Add a pane",
-                subtitle = "Insert an extra pane between Home and the app drawer",
+                subtitle = "Add an extra Home pane after Home",
                 onClick = {
                     onDismiss()
                     onAddPane()

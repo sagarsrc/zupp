@@ -115,9 +115,14 @@ import com.zupp.gestures.ui.components.SectionLabel
 import com.zupp.gestures.ui.components.ZuppDivider
 import com.zupp.gestures.ui.home.PaneGear
 import com.zupp.gestures.ui.theme.ZuppColors
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.abs
+
+// Touch width of the A–Z rail strip; also the gutter the pull-down search
+// gesture ignores so rail touches never open search.
+private val RailTouchWidth = 56.dp
 
 private val DrawerTileCorner = RoundedCornerShape(18.dp)
 private const val TOP_APPS_LIMIT = 4
@@ -177,15 +182,15 @@ private fun buildIndex(apps: List<AppInfo>): DrawerIndex {
 }
 
 /**
- * Embedded app drawer strip slot: search pill, alphabetically sectioned 4-column app grid
- * with a side index rail. Back navigation is owned by the host.
+ * App drawer with a search pill, alphabetically sectioned 4-column app grid and side index rail.
+ * It can be embedded in a pane or hosted as a full-screen bottom-up overlay via [onClose].
  */
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun AppDrawer(
     apps: List<AppInfo>,
     usage: Map<String, AppUsage>,
-    isCurrentPane: Boolean,
+    isCurrentPane: Boolean = true,
     fallbackKeys: List<String>,
     badges: Map<String, Int>,
     showBadges: Boolean,
@@ -195,8 +200,9 @@ fun AppDrawer(
     startSearch: Boolean = false,
     onOpenSettings: () -> Unit,
     onUninstallApp: (AppInfo) -> Unit = {},
-    onPaneDrag: (Float) -> Unit,
-    onPaneDragEnd: (Float, Float) -> Unit,
+    onClose: (() -> Unit)? = null,
+    onPaneDrag: (Float) -> Unit = {},
+    onPaneDragEnd: (Float, Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
 ) {
     val snapshot = apps.toList()
@@ -305,6 +311,9 @@ fun AppDrawer(
     LaunchedEffect(searching) {
         if (isCurrentPane) gridState.scrollToItem(0)
     }
+    BackHandler(enabled = isCurrentPane && onClose != null && !searchActive && !editMode) {
+        onClose?.invoke()
+    }
     BackHandler(enabled = isCurrentPane && searchActive) {
         searchActive = false
     }
@@ -321,6 +330,7 @@ fun AppDrawer(
     }
     var railActive by remember(index) { mutableStateOf<String?>(null) }
     var scrollBubble by remember(index) { mutableStateOf<String?>(null) }
+    val railJumpJob = remember { arrayOfNulls<Job>(1) }
     LaunchedEffect(currentLetter, gridState.isScrollInProgress, railActive) {
         if (railActive != null) {
             scrollBubble = null
@@ -411,7 +421,7 @@ fun AppDrawer(
                         gridState.firstVisibleItemIndex == 0 &&
                         gridState.firstVisibleItemScrollOffset == 0
                     // Touches on the A–Z rail must scrub letters, never trigger pull-down search.
-                    val nearRail = down.position.x >= size.width - 56.dp.toPx()
+                    val nearRail = down.position.x >= size.width - RailTouchWidth.toPx()
                     val slop = viewConfiguration.touchSlop
                     val trigger = 56.dp.toPx()
                     var tracking = false
@@ -536,6 +546,15 @@ fun AppDrawer(
                             modifier = Modifier.weight(1f),
                         )
                         PaneGear(onClick = onOpenSettings)
+                        if (onClose != null) {
+                            IconButton(onClick = { onClose() }) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Close,
+                                    contentDescription = "Close app drawer",
+                                    tint = ZuppColors.Text,
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -663,8 +682,10 @@ fun AppDrawer(
                                 onActiveChange = { railActive = it },
                                 onJump = { letter ->
                                     displayHeaderIndex[letter]?.let { target ->
-                                        scope.launch {
-                                            // Immediate while scrubbing; no queued animations.
+                                        // One in-flight jump: cancel the previous scrollToItem so
+                                        // rapid letter changes don't queue overlapping scrolls.
+                                        railJumpJob[0]?.cancel()
+                                        railJumpJob[0] = scope.launch {
                                             gridState.scrollToItem(target)
                                         }
                                     }
@@ -672,9 +693,7 @@ fun AppDrawer(
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
                                     .fillMaxHeight()
-                                    .padding(vertical = 8.dp)
-                                    // Keep the system back-gesture edge clear of the rail.
-                                    .padding(end = 16.dp),
+                                    .padding(vertical = 8.dp),
                             )
                         }
 
@@ -685,7 +704,7 @@ fun AppDrawer(
                                 letter = hint,
                                 modifier = Modifier
                                     .align(Alignment.CenterEnd)
-                                    .padding(end = 64.dp),
+                                    .padding(end = 72.dp),
                             )
                         }
                     }
@@ -911,7 +930,7 @@ private fun ScrollLetterHint(
 ) {
     Box(
         modifier = modifier
-            .size(60.dp)
+            .size(68.dp)
             .clip(RoundedCornerShape(20.dp))
             .background(ZuppColors.PanelHi)
             .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(20.dp))
@@ -942,7 +961,9 @@ private fun AlphabetRail(
     val jump by rememberUpdatedState(onJump)
     val activeChange by rememberUpdatedState(onActiveChange)
     val view = LocalView.current
+    val scope = rememberCoroutineScope()
     var active by remember(letters) { mutableStateOf<String?>(null) }
+    val hideJob = remember { arrayOfNulls<Job>(1) }
     fun setActive(letter: String?) {
         if (active == letter) return
         active = letter
@@ -950,7 +971,7 @@ private fun AlphabetRail(
     }
     Box(
         modifier = modifier
-            .width(32.dp)
+            .width(RailTouchWidth)
             .semantics {
                 contentDescription = "Alphabet index"
                 role = Role.Button
@@ -975,17 +996,39 @@ private fun AlphabetRail(
                         }
                     }
                     var scrubbing = false
+                    var jumped = false
                     var current = ""
-                    fun enter(y: Float) {
+                    // Bubble feedback only (no jump) — used on finger down so a right-edge
+                    // back gesture can still bail before the grid moves.
+                    fun show(y: Float) {
                         val letter = pick(y)
                         if (letter != current) {
+                            val changed = current.isNotEmpty()
+                            current = letter
+                            setActive(letter)
+                            if (changed) tick()
+                        }
+                    }
+                    fun enter(y: Float, force: Boolean = false) {
+                        val letter = pick(y)
+                        if (letter != current || (force && !jumped)) {
+                            val changed = letter != current
                             current = letter
                             setActive(letter)
                             jump(letter)
-                            tick()
+                            jumped = true
+                            if (changed) tick()
                         }
                         scrubbing = true
                     }
+                    // A new touch supersedes any pending bubble hide.
+                    hideJob[0]?.cancel()
+                    hideJob[0] = null
+                    // Own the stream from finger down: the grid behind never scrolls, and
+                    // root pull-down search / long-press edit never see a clean stream.
+                    down.consume()
+                    show(down.position.y)
+                    var bailedHorizontally = false
                     try {
                         while (true) {
                             val event = awaitPointerEvent()
@@ -995,14 +1038,13 @@ private fun AlphabetRail(
                             if (!scrubbing) {
                                 // Horizontal swipes (e.g. the system back gesture from the right
                                 // edge) must never scrub the rail.
-                                if (kotlin.math.abs(dx) > slop &&
-                                    kotlin.math.abs(dx) > kotlin.math.abs(dy)
-                                ) {
+                                if (abs(dx) > slop && abs(dx) > abs(dy)) {
+                                    bailedHorizontally = true
                                     break
                                 }
-                                if (kotlin.math.abs(dy) > slop) enter(change.position.y)
-                            } else if (kotlin.math.abs(dx) > kotlin.math.abs(dy) * 1.5f &&
-                                kotlin.math.abs(dx) > slop * 2
+                                if (abs(dy) > slop) enter(change.position.y, force = true)
+                            } else if (abs(dx) > abs(dy) * 1.5f &&
+                                abs(dx) > slop * 2
                             ) {
                                 break
                             } else if (change.pressed) {
@@ -1014,40 +1056,57 @@ private fun AlphabetRail(
                             if (!change.pressed) {
                                 if (!scrubbing) {
                                     // Tap on a letter: jump on release, not on touch-down.
-                                    enter(change.position.y)
+                                    enter(change.position.y, force = true)
                                 }
                                 break
                             }
                         }
                     } finally {
-                        setActive(null)
+                        // Keep the bubble + highlight briefly after release (and after a tap);
+                        // hide immediately only for horizontal back-gesture bail-outs.
+                        val delayMs = if (bailedHorizontally) 0L else 400L
+                        hideJob[0] = scope.launch {
+                            delay(delayMs)
+                            setActive(null)
+                        }
                     }
                 }
             },
     ) {
         Column(
-            modifier = Modifier.fillMaxSize(),
-            verticalArrangement = Arrangement.SpaceEvenly,
+            modifier = Modifier
+                .fillMaxSize()
+                // Letters sit flush at the screen edge; the rest of the strip is touch area.
+                .padding(end = 12.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             letters.forEach { letter ->
                 val isActive = letter == active
                 val isCurrent = letter == currentLetter
-                Text(
-                    text = letter,
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
-                    fontWeight = if (isActive || isCurrent) FontWeight.Bold else FontWeight.Normal,
-                    color = when {
-                        isActive -> ZuppColors.OnAccent
-                        isCurrent -> ZuppColors.Accent
-                        else -> ZuppColors.Muted
-                    },
-                    maxLines = 1,
+                // Equal-weight slots: slot height is exactly height / letters.size, so
+                // pick(y) maps the finger to the letter visually under it.
+                Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .then(if (isActive) Modifier.background(ZuppColors.Accent) else Modifier)
-                        .padding(horizontal = 5.dp, vertical = 1.dp),
-                )
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = letter,
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                        fontWeight = if (isActive || isCurrent) FontWeight.Bold else FontWeight.Normal,
+                        color = when {
+                            isActive -> ZuppColors.OnAccent
+                            isCurrent -> ZuppColors.Accent
+                            else -> ZuppColors.Muted
+                        },
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .then(if (isActive) Modifier.background(ZuppColors.Accent) else Modifier)
+                            .padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
             }
         }
     }

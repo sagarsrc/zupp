@@ -14,12 +14,16 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -30,6 +34,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -62,6 +67,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -88,11 +94,13 @@ import com.zupp.gestures.data.AppSectionRepository
 import com.zupp.gestures.data.HomeItem
 import com.zupp.gestures.data.HomePage
 import com.zupp.gestures.data.NotificationBadges
+import com.zupp.gestures.data.QueryChoiceMemory
 import com.zupp.gestures.data.AppUsageRepository
 import com.zupp.gestures.data.RecentAppsRepository
 import com.zupp.gestures.data.SettingsRepository
 import com.zupp.gestures.data.StockLayouts
 import com.zupp.gestures.data.ShortcutInfo
+import com.zupp.gestures.data.ShortcutRepository
 import com.zupp.gestures.data.WORKSPACE_CELLS
 import com.zupp.gestures.data.WorkspaceRepository
 import com.zupp.gestures.ui.common.displayTitle
@@ -110,6 +118,7 @@ import com.zupp.gestures.ui.settings.GestureDetailScreen
 import com.zupp.gestures.ui.settings.SettingsScreen
 import com.zupp.gestures.ui.settings.pickers.DockEditorSheet
 import com.zupp.gestures.ui.testpad.GesturePracticeScreen
+import com.zupp.gestures.service.BankingApps
 import com.zupp.gestures.ui.theme.ZuppColors
 import com.zupp.gestures.widget.WidgetHostRepository
 import kotlinx.coroutines.Dispatchers
@@ -243,11 +252,11 @@ fun AppRoot(settings: SettingsRepository) {
     var practiceFrom by rememberSaveable { mutableStateOf(Screen.HOME) }
     var detailGestureName by rememberSaveable { mutableStateOf<String?>(null) }
     var overlay by rememberSaveable { mutableStateOf(Overlay.NONE) }
-    var pendingDrawerSearch by remember { mutableStateOf(false) }
+    // App Drawer is a bottom-up overlay (never a horizontal pane).
+    var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var showDockEditor by rememberSaveable { mutableStateOf(false) }
-    // Pane index, left to right: 0 = Groups, 1..pages.size = home panes (1 = Home),
-    // pages.size + 1 = App drawer.
-    // A launcher always opens on the central Home pane (never restore the drawer pane on cold start).
+    // Pane index, left to right: 0 = Groups, 1..pages.size = home panes (1 = Home).
+    // A launcher always opens on the central Home pane.
     var pane by remember { mutableStateOf(1) }
     var showHomeMenu by remember { mutableStateOf(false) }
     var homeEditMode by remember { mutableStateOf(false) }
@@ -279,6 +288,8 @@ fun AppRoot(settings: SettingsRepository) {
 
     val appRepository = remember(context) { AppRepository(context.applicationContext) }
     val appActions = remember(context) { AppActions(context.applicationContext) }
+    val shortcutRepository = remember(context) { ShortcutRepository(context.applicationContext) }
+    val queryChoiceMemory = remember(context) { QueryChoiceMemory(context.applicationContext) }
 
     fun refreshPermissions() {
         isDefaultLauncher = PermissionChecker.isDefaultLauncher(context)
@@ -295,11 +306,30 @@ fun AppRoot(settings: SettingsRepository) {
     fun resetToHome() {
         screen = Screen.HOME
         overlay = Overlay.NONE
+        drawerOpen = false
         detailGestureName = null
         showDockEditor = false
         openFolder = null
         practiceFrom = Screen.HOME
         pane = 1
+    }
+
+    fun openDrawerOverlay() {
+        detailGestureName = null
+        showDockEditor = false
+        openFolder = null
+        screen = Screen.HOME
+        overlay = Overlay.NONE
+        drawerOpen = true
+    }
+
+    fun openSearchOverlay() {
+        detailGestureName = null
+        showDockEditor = false
+        openFolder = null
+        drawerOpen = false
+        screen = Screen.HOME
+        overlay = Overlay.SEARCH
     }
 
     fun openGestureBinding(gesture: GestureId) {
@@ -310,13 +340,6 @@ fun AppRoot(settings: SettingsRepository) {
         detailGestureName = gesture.name
     }
 
-    val drawerPane = workspace.pages.size + 1
-    val drawerPaneState = rememberUpdatedState(drawerPane)
-    // Swipe-up / search opens the drawer with search active; reopening via the Home button
-    // without that request shows the normal drawer.
-    LaunchedEffect(pane, drawerPane) {
-        if (pane != drawerPane) pendingDrawerSearch = false
-    }
     // Home edit mode only applies to home panes (1..pages.size).
     LaunchedEffect(pane, workspace.pages.size) {
         if (pane == 0 || pane > workspace.pages.size) homeEditMode = false
@@ -335,18 +358,12 @@ fun AppRoot(settings: SettingsRepository) {
     val callbacks = remember {
         object : ActionCallbacks {
             override fun openAppDrawer() {
-                detailGestureName = null
-                showDockEditor = false
-                openFolder = null
-                screen = Screen.HOME
-                // App Drawer is the right-most pane; open it normally.
-                pendingDrawerSearch = false
-                pane = drawerPaneState.value
-                overlay = Overlay.NONE
+                openDrawerOverlay()
             }
 
             override fun openZuppSettings() {
                 overlay = Overlay.NONE
+                drawerOpen = false
                 showDockEditor = false
                 openFolder = null
                 detailGestureName = null
@@ -354,14 +371,7 @@ fun AppRoot(settings: SettingsRepository) {
             }
 
             override fun openZuppSearch() {
-                detailGestureName = null
-                showDockEditor = false
-                openFolder = null
-                screen = Screen.HOME
-                // Search lives in the App Drawer: open the right-most pane with search active.
-                pendingDrawerSearch = true
-                pane = drawerPaneState.value
-                overlay = Overlay.NONE
+                openSearchOverlay()
             }
 
             override fun toggleDock() {
@@ -499,6 +509,13 @@ fun AppRoot(settings: SettingsRepository) {
 
     fun launchShortcut(shortcut: ShortcutInfo) {
         hapticTick()
+        // Same banking guard as launchApp: banking apps flag accessibility at startup.
+        if (BankingApps.isProtectedPackage(shortcut.packageName)) {
+            PermissionChecker.pauseAccessibility(context)
+        }
+        // A shortcut launch is a launch of the host app: feed it into usage ranking.
+        apps.firstOrNull { it.packageName == shortcut.packageName }
+            ?.let { usageRepository.record(it) }
         if (!appActions.launchShortcut(shortcut.packageName, shortcut.shortcutId)) {
             notify("Couldn't open ${shortcut.label}")
         }
@@ -569,9 +586,10 @@ fun AppRoot(settings: SettingsRepository) {
                 }
             }
             // Leaving the launcher (app launched, screen off, switched away) closes any open
-            // folder so returning home never restores a stale folder sheet.
+            // folder or drawer so returning home never restores a stale overlay.
             if (event == Lifecycle.Event.ON_STOP) {
                 openFolder = null
+                drawerOpen = false
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -639,6 +657,13 @@ fun AppRoot(settings: SettingsRepository) {
         when {
             screen == Screen.ONBOARDING -> Unit // never skip first-run setup from a Home press
             screen == Screen.PRACTICE && practiceFrom == Screen.ONBOARDING -> screen = Screen.ONBOARDING
+            drawerOpen -> {
+                // Clear menus too: a context menu/folder sheet can float above the drawer.
+                drawerOpen = false
+                contextMenuApp = null
+                openFolder = null
+                showHomeMenu = false
+            }
             openFolder != null || showHomeMenu || contextMenuApp != null || addToFolderApp != null -> {
                 openFolder = null
                 showHomeMenu = false
@@ -675,7 +700,7 @@ fun AppRoot(settings: SettingsRepository) {
     val detailGesture = GestureId.fromNameOrNull(detailGestureName)
 
     BackHandler(
-        enabled = overlay != Overlay.NONE || showDockEditor || detailGesture != null ||
+        enabled = overlay != Overlay.NONE || drawerOpen || showDockEditor || detailGesture != null ||
             openFolder != null || showHomeMenu || contextMenuApp != null ||
             homeEditMode ||
             screen != Screen.HOME || pane != 1,
@@ -685,6 +710,7 @@ fun AppRoot(settings: SettingsRepository) {
             showHomeMenu -> showHomeMenu = false
             openFolder != null -> openFolder = null
             overlay != Overlay.NONE -> overlay = Overlay.NONE
+            drawerOpen -> drawerOpen = false
             showDockEditor -> showDockEditor = false
             detailGesture != null -> detailGestureName = null
             homeEditMode -> homeEditMode = false
@@ -703,7 +729,7 @@ fun AppRoot(settings: SettingsRepository) {
 
     // Keep the pane index valid when panes are added or removed.
     LaunchedEffect(workspace.pages.size) {
-        pane = pane.coerceIn(0, workspace.pages.size + 1)
+        pane = pane.coerceIn(0, workspace.pages.size)
     }
 
     Box(Modifier.fillMaxSize()) {
@@ -850,7 +876,7 @@ fun AppRoot(settings: SettingsRepository) {
                     onExitHomeEdit = { homeEditMode = false },
                     gridCols = workspace.cols,
                     gridRows = workspace.rows,
-                    onPaneChange = { target -> pane = target.coerceIn(0, workspace.pages.size + 1) },
+                    onPaneChange = { target -> pane = target.coerceIn(0, workspace.pages.size) },
                     onAddPane = {
                         val newPages = workspace.pages + HomePage(
                             "page-${java.util.UUID.randomUUID().toString().take(8)}",
@@ -863,7 +889,7 @@ fun AppRoot(settings: SettingsRepository) {
                         if (workspace.pages.size > 1 && pageIdx in workspace.pages.indices) {
                             val newPages = workspace.pages.filterIndexed { i, _ -> i != pageIdx }
                             workspaceRepository.setPages(newPages)
-                            pane = pane.coerceIn(0, newPages.size + 1)
+                            pane = pane.coerceIn(0, newPages.size)
                             if (pane >= 1 && pane - 1 > pageIdx) pane -= 1
                         }
                     },
@@ -878,7 +904,7 @@ fun AppRoot(settings: SettingsRepository) {
                     onResetGroups = { sectionRepository.resetGroups() },
                     onWorkspaceChange = { pages ->
                         workspaceRepository.setPages(pages)
-                        pane = pane.coerceIn(0, pages.size + 1)
+                        pane = pane.coerceIn(0, pages.size)
                     },
                     onOpenFolder = { page, folder -> openFolder = OpenFolder(page.id, folder.itemId) },
                     onRemoveWidget = { widget ->
@@ -891,7 +917,7 @@ fun AppRoot(settings: SettingsRepository) {
                     onEnterHomeEdit = { homeEditMode = true },
                     onOpenHomeMenu = { showHomeMenu = true },
                     onOpenApp = { app -> launchApp(app) },
-                    onOpenDrawer = { pane = drawerPane },
+                    onOpenDrawer = { openDrawerOverlay() },
                     onEditDock = { showDockEditor = true },
                     onFixSetup = {
                         refreshPermissions()
@@ -906,32 +932,8 @@ fun AppRoot(settings: SettingsRepository) {
                     onHomeGesture = { gesture -> executeGesture(gesture) },
                     onOpenSettings = {
                         overlay = Overlay.NONE
+                        drawerOpen = false
                         screen = Screen.SETTINGS
-                    },
-                    drawerContent = { onDrag, onDragEnd, isCurrentPane ->
-                        AppDrawer(
-                            apps = apps,
-                            usage = appUsage,
-                            isCurrentPane = isCurrentPane,
-                            fallbackKeys = dockApps.map { it.key },
-                            badges = badges,
-                            showBadges = showBadges,
-                            themedIcons = themedIcons,
-                            onOpenApp = { app ->
-                                overlay = Overlay.NONE
-                                pane = 1
-                                launchApp(app)
-                            },
-                            onLongPressApp = { app -> contextMenuApp = app },
-                            startSearch = pendingDrawerSearch,
-                            onOpenSettings = {
-                                overlay = Overlay.NONE
-                                screen = Screen.SETTINGS
-                            },
-                            onUninstallApp = { app -> uninstallApp(app) },
-                            onPaneDrag = onDrag,
-                            onPaneDragEnd = onDragEnd,
-                        )
                     },
                 )
             }
@@ -989,22 +991,87 @@ fun AppRoot(settings: SettingsRepository) {
             )
         }
 
+        // Bottom-up App Drawer sheet: slides up from the bottom edge (and down on dismiss).
+        AnimatedVisibility(
+            visible = drawerOpen && screen == Screen.HOME,
+            enter = slideInVertically(
+                initialOffsetY = { fullHeight -> fullHeight },
+                animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
+            ) + fadeIn(tween(120)),
+            exit = slideOutVertically(
+                targetOffsetY = { fullHeight -> fullHeight },
+                animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
+            ) + fadeOut(tween(160)),
+            label = "appDrawerSheet",
+        ) {
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Color.Black)
+                    .safeDrawingPadding()
+                    // Lift the grid above the IME so drawer search results are never
+                    // clipped by the keyboard.
+                    .imePadding(),
+            ) {
+                AppDrawer(
+                    apps = apps,
+                    usage = appUsage,
+                    isCurrentPane = true,
+                    fallbackKeys = dockApps.map { it.key },
+                    badges = badges,
+                    showBadges = showBadges,
+                    themedIcons = themedIcons,
+                    onOpenApp = { app ->
+                        drawerOpen = false
+                        overlay = Overlay.NONE
+                        pane = 1
+                        launchApp(app)
+                    },
+                    onLongPressApp = { app -> contextMenuApp = app },
+                    onOpenSettings = {
+                        drawerOpen = false
+                        overlay = Overlay.NONE
+                        screen = Screen.SETTINGS
+                    },
+                    onUninstallApp = { app -> uninstallApp(app) },
+                    onClose = { drawerOpen = false },
+                )
+            }
+        }
+
         if (overlay == Overlay.SEARCH) {
             ZuppSearch(
                 apps = apps,
                 recents = recents,
+                usage = appUsage,
                 badges = badges,
                 showBadges = showBadges,
                 themedIcons = themedIcons,
+                loadShortcuts = { pkg -> shortcutRepository.loadShortcuts(pkg) },
                 onOpenApp = { app ->
                     overlay = Overlay.NONE
                     pane = 1
                     launchApp(app)
                 },
+                onOpenShortcut = { shortcut ->
+                    overlay = Overlay.NONE
+                    pane = 1
+                    launchShortcut(shortcut)
+                },
                 onDismiss = { overlay = Overlay.NONE },
                 onWebSearch = { query ->
                     overlay = Overlay.NONE
                     webSearch(query)
+                },
+                lookupChoiceApp = { q -> queryChoiceMemory.bestAppKey(q) },
+                onRecordAppChoice = { q, key -> queryChoiceMemory.record(q, key) },
+                onOpenSettingsAction = { action ->
+                    overlay = Overlay.NONE
+                    runCatching {
+                        context.startActivity(
+                            Intent(action).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        )
+                    }.onFailure { notify("Settings page unavailable") }
                 },
             )
         }

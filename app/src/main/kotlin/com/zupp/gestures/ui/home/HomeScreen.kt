@@ -4,9 +4,6 @@ package com.zupp.gestures.ui.home
 import android.text.format.DateFormat
 import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.Spring
@@ -36,9 +33,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.wrapContentWidth
 import androidx.compose.foundation.shape.CircleShape
@@ -107,7 +105,7 @@ import kotlinx.coroutines.Job
 
 /**
  * Home area. Pane model (left → right): Groups (pane 0) · Home (pane 1, always decluttered) ·
- * optional extra panes (2..pages.size) · App drawer (passed in as the strip's last slot).
+ * optional extra panes (2..pages.size). The App Drawer is a bottom-up overlay hosted by AppRoot.
  */
 @Composable
 fun HomeScreen(
@@ -152,11 +150,6 @@ fun HomeScreen(
     onFolderSwipe: () -> Unit,
     onHomeGesture: (GestureId) -> Unit,
     onOpenSettings: () -> Unit,
-    drawerContent: @Composable (
-        onPaneDrag: (Float) -> Unit,
-        onPaneDragEnd: (Float, Float) -> Unit,
-        isCurrentPane: Boolean,
-    ) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val currentGesture by rememberUpdatedState(onHomeGesture)
@@ -171,6 +164,11 @@ fun HomeScreen(
     var groupsSearchRequest by remember { mutableStateOf(0) }
     // Icon/folder up-swipes are extra bindings; when one is bound, leave upward swipes to them.
     val extraUpSwipeBound = state.boundGestures.containsKey(GestureId.ICON_SWIPE_UP) ||
+        state.boundGestures.containsKey(GestureId.FOLDER_SWIPE)
+    // Icon/folder down-swipes shadow the root SWIPE_DOWN: the layer commits at 20dp, before
+    // IconGesture's 24dp, and double-fires with FOLDER_SWIPE's 16dp dispatch. Leave downward
+    // swipes to them when bound.
+    val extraDownSwipeBound = state.boundGestures.containsKey(GestureId.ICON_SWIPE_DOWN) ||
         state.boundGestures.containsKey(GestureId.FOLDER_SWIPE)
     // Collapse identical results when both the legacy GestureView and the pane-wide gesture
     // layer resolve the same lift.
@@ -201,8 +199,8 @@ fun HomeScreen(
     ZuppBackground(
         modifier.fillMaxSize().homeGestureLayer(
             pane = pane,
-            drawerPane = pages.size + 1,
             allowGroupSwipeDown = !libraryEditMode && !librarySearchActive,
+            allowHomeSwipeDown = !homeEditMode && !librarySearchActive && !extraDownSwipeBound,
             allowSwipeUp = !extraUpSwipeBound && !libraryEditMode && !librarySearchActive,
             allowDoubleTapSwipe = !libraryEditMode && !librarySearchActive,
             hapticsEnabled = state.hapticsEnabled,
@@ -248,7 +246,11 @@ fun HomeScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .safeDrawingPadding()
+                // systemBars + displayCutout only: safeDrawing also includes the IME in this
+                // Compose version, which squeezed the whole home Column (workspace + dock)
+                // above the keyboard whenever Spotlight search opened over Home.
+                .systemBarsPadding()
+                .displayCutoutPadding()
                 .semantics {
                     contentDescription = "Home screen"
                     customActions = gestureActions
@@ -263,13 +265,13 @@ fun HomeScreen(
                 val density = LocalDensity.current
                 val scope = rememberCoroutineScope()
                 val widthPx = constraints.maxWidth.toFloat()
-                val paneCount = pages.size + 2
+                val paneCount = pages.size + 1
                 val widthDp = with(density) { widthPx.toDp() }
                 val offsetState = remember { mutableFloatStateOf(-pane.coerceIn(0, paneCount - 1) * widthPx) }
                 // Plain (non-observed) drag state: dragging never recomposes the home subtree.
                 val drag = remember { StripDragState() }
 
-                // Programmatic pane changes (dots, chips, open-drawer action, back) animate here.
+                // Programmatic pane changes (dots, chips and back) animate here.
                 LaunchedEffect(pane, widthPx, paneCount) {
                     if (widthPx <= 0f) return@LaunchedEffect
                     if (drag.settlingTarget == pane) {
@@ -504,23 +506,13 @@ fun HomeScreen(
                                 }
                             }
                         }
-                        // Last slot: App Drawer (right extreme pane, iPhone-style page strip).
-                        Box(Modifier.width(widthDp).fillMaxHeight()) {
-                            drawerContent(onDrag, onDragEnd, pane == pages.size + 1)
-                        }
                         }
                     }
                 }
             }
 
-            // Bottom chrome (indicator + quick-launch dock) lives on the Groups/Home panes only;
-            // the App Drawer pane is a pure A–Z list and gets the full height.
-            AnimatedVisibility(
-                visible = pane <= pages.size,
-                enter = fadeIn(tween(160)) + expandVertically(tween(180)),
-                exit = fadeOut(tween(120)) + shrinkVertically(tween(180)),
-            ) {
-                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            // Bottom chrome (indicator + quick-launch dock) is shared by Groups and Home panes.
+            Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
                     Box(
                         modifier = Modifier.fillMaxWidth().height(40.dp),
                         contentAlignment = Alignment.Center,
@@ -569,7 +561,6 @@ fun HomeScreen(
                         }
                     }
                 }
-                }
             }
 
         }
@@ -594,8 +585,8 @@ private class PaneDragBridge {
 }
 
 /**
- * Thin position indicator for the interior panes (Home + extra panes). Leftmost Groups and
- * rightmost App drawer panes have their own obvious UI, so the indicator is not shown there.
+ * Thin position indicator for the interior panes (Home + extra panes). The leftmost Groups pane
+ * has its own obvious UI, so the indicator is not shown there.
  */
 @Composable
 private fun PaneIndicator(

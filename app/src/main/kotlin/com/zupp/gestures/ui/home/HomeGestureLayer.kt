@@ -24,8 +24,9 @@ import kotlin.math.abs
  *  - all multi-touch home gestures (two-finger swipe up/down, pinch, rotation) on every pane,
  *    including touches that start over cards, icons or scrollable lists, using the same
  *    [GestureEngine] thresholds as the practice screen;
- *  - single-finger swipe up on any pane except the App Drawer (dispatches SWIPE_UP);
- *  - single-finger swipe down on the Groups pane (opens the group search);
+ *  - single-finger swipe up on Home panes (not Groups) opens App Drawer via binding
+ *    (dispatches SWIPE_UP);
+ *  - single-finger swipe down on Groups (opens group search) and Home (dispatches SWIPE_DOWN);
  *  - double tap + swipe up/down (dispatches DOUBLE_TAP_SWIPE_UP / DOUBLE_TAP_SWIPE_DOWN).
  *
  * Touches are only consumed once the gesture is committed, so taps, long-presses, drags and
@@ -38,8 +39,8 @@ import kotlin.math.abs
 @Composable
 internal fun Modifier.homeGestureLayer(
     pane: Int,
-    drawerPane: Int,
     allowGroupSwipeDown: Boolean,
+    allowHomeSwipeDown: Boolean,
     allowSwipeUp: Boolean,
     allowDoubleTapSwipe: Boolean,
     hapticsEnabled: Boolean,
@@ -49,8 +50,8 @@ internal fun Modifier.homeGestureLayer(
     val currentOnGesture = rememberUpdatedState(onGesture)
     val currentOnGroupsSwipeDown = rememberUpdatedState(onGroupsSwipeDown)
     val currentPane = rememberUpdatedState(pane)
-    val currentDrawerPane = rememberUpdatedState(drawerPane)
     val currentAllowGroupSwipeDown = rememberUpdatedState(allowGroupSwipeDown)
+    val currentAllowHomeSwipeDown = rememberUpdatedState(allowHomeSwipeDown)
     val currentAllowSwipeUp = rememberUpdatedState(allowSwipeUp)
     val currentAllowDoubleTapSwipe = rememberUpdatedState(allowDoubleTapSwipe)
     val currentHaptics = rememberUpdatedState(hapticsEnabled)
@@ -170,13 +171,15 @@ internal fun Modifier.homeGestureLayer(
                                         GestureId.DOUBLE_TAP_SWIPE_DOWN
                                     }
                                 } else {
-                                    val onDrawer = currentPane.value == currentDrawerPane.value
                                     val onGroups = currentPane.value == 0
-                                    if (dy < 0f && !onDrawer && currentAllowSwipeUp.value) {
+                                    if (dy < 0f && !onGroups && currentAllowSwipeUp.value) {
                                         committed = GestureId.SWIPE_UP
                                     } else if (dy > 0f && onGroups && currentAllowGroupSwipeDown.value) {
                                         committed = GestureId.SWIPE_DOWN
                                         groupSwipe = true
+                                    } else if (dy > 0f && !onGroups && currentAllowHomeSwipeDown.value) {
+                                        committed = GestureId.SWIPE_DOWN
+                                        groupSwipe = false
                                     }
                                 }
                             }

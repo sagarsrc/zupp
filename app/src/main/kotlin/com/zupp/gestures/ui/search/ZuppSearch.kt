@@ -1,41 +1,51 @@
 package com.zupp.gestures.ui.search
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -44,35 +54,56 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.zupp.gestures.data.AppInfo
-import com.zupp.gestures.ui.components.EmptyState
-import com.zupp.gestures.ui.components.SectionLabel
-import com.zupp.gestures.ui.components.ZuppBackground
-import com.zupp.gestures.ui.components.ZuppDivider
+import com.zupp.gestures.data.AppUsage
+import com.zupp.gestures.data.CalcResult
+import com.zupp.gestures.data.QueryChoiceBoost
+import com.zupp.gestures.data.SettingsShortcut
+import com.zupp.gestures.data.ShortcutCandidate
+import com.zupp.gestures.data.ShortcutInfo
+import com.zupp.gestures.data.ShortcutSearch
+import com.zupp.gestures.data.SpotlightCalc
+import com.zupp.gestures.data.SpotlightSearch
+import com.zupp.gestures.data.SpotlightSettingsCatalog
+import com.zupp.gestures.data.SpotlightShortcutRepository
 import com.zupp.gestures.ui.theme.ZuppColors
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 
 @Composable
 fun ZuppSearch(
     apps: List<AppInfo>,
     recents: List<AppInfo>,
+    usage: Map<String, AppUsage>,
     badges: Map<String, Int>,
     showBadges: Boolean,
     themedIcons: Boolean,
+    loadShortcuts: (String) -> List<ShortcutInfo>,
     onOpenApp: (AppInfo) -> Unit,
+    onOpenShortcut: (ShortcutInfo) -> Unit,
     onDismiss: () -> Unit,
     onWebSearch: (String) -> Unit,
+    lookupChoiceApp: (String) -> String? = { null },
+    onRecordAppChoice: (String, String) -> Unit = { _, _ -> },
+    onOpenSettingsAction: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
@@ -81,147 +112,529 @@ fun ZuppSearch(
     val keyboard = LocalSoftwareKeyboardController.current
     val listState = rememberLazyListState()
 
-    val quickApps = remember(apps, recents) {
-        if (recents.isNotEmpty()) recents.take(8) else apps.take(6)
+    val matches = remember(apps, query, usage) {
+        SpotlightSearch.rankMatches(apps, query, usage)
     }
-    val matchedApps = remember(apps, query) { rankedApps(apps, query) }
-    val openFirst: () -> Unit = {
-        if (query.isNotEmpty() && matchedApps.isNotEmpty()) onOpenApp(matchedApps.first())
+    val appsByKey = remember(apps) { apps.associateBy { it.key } }
+    var choiceTick by remember { mutableIntStateOf(0) }
+    val rememberedKey = remember(query, choiceTick, lookupChoiceApp) {
+        if (query.isEmpty()) null else lookupChoiceApp(query)
+    }
+    val boostedMatches = remember(matches, query, appsByKey, rememberedKey) {
+        QueryChoiceBoost.apply(matches, appsByKey, query, rememberedKey)
+    }
+    val topHitApp = remember(boostedMatches, recents, apps, usage, query) {
+        SpotlightSearch.topHit(boostedMatches, recents, apps, usage, query)
+    }
+    val suggestions = remember(apps, recents, usage) {
+        SpotlightSearch.suggestedApps(apps, recents, usage)
+    }
+    val suggestionRows = remember(suggestions) { suggestions.chunked(4) }
+    val autocompleteApp = topHitApp?.takeIf {
+        query.isNotEmpty() &&
+            it.label.length > query.length &&
+            it.label.startsWith(query, ignoreCase = true)
+    }
+
+    val context = LocalContext.current
+    val shortcutRepo = remember(context) { SpotlightShortcutRepository(context.applicationContext) }
+    var allShortcuts by remember { mutableStateOf(shortcutRepo.getCached()) }
+    LaunchedEffect(shortcutRepo) {
+        // Never wipe a populated cache with a transient refresh failure.
+        val cached = shortcutRepo.loadCached()
+        if (cached.isNotEmpty() || allShortcuts.isEmpty()) allShortcuts = cached
+        val fresh = shortcutRepo.refresh()
+        if (fresh.isNotEmpty() || allShortcuts.isEmpty()) allShortcuts = fresh
+    }
+    val shortcutMatches = remember(allShortcuts, query) {
+        if (query.isEmpty()) emptyList()
+        else ShortcutSearch.rankShortcuts(allShortcuts, query, limit = 4)
+    }
+
+    val calcResult = remember(query) {
+        if (query.isBlank()) null else SpotlightCalc.compute(query)
+    }
+    var copied by remember { mutableStateOf(false) }
+    LaunchedEffect(copied) {
+        if (copied) {
+            delay(1200)
+            copied = false
+        }
+    }
+    LaunchedEffect(query) { copied = false }
+
+    // Resolve once which Settings deep links this device can actually open.
+    val availableSettingsActions by produceState<Set<String>?>(null, context) {
+        value = withContext(Dispatchers.Default) {
+            val pm = context.packageManager
+            SpotlightSettingsCatalog.all.mapNotNull { item ->
+                runCatching {
+                    if (pm.queryIntentActivities(Intent(item.action), 0).isNotEmpty()) {
+                        item.action
+                    } else {
+                        null
+                    }
+                }.getOrNull()
+            }.toSet()
+        }
+    }
+    val settingsMatches = remember(query, availableSettingsActions) {
+        if (query.isEmpty()) emptyList()
+        else SpotlightSettingsCatalog.search(
+            query,
+            limit = 3,
+            availableActions = availableSettingsActions,
+        )
+    }
+
+    val openAppAndRecord: (AppInfo) -> Unit = { app ->
+        if (query.isNotEmpty()) {
+            onRecordAppChoice(query, app.key)
+            choiceTick++
+        }
+        onOpenApp(app)
+    }
+
+    var topShortcuts by remember { mutableStateOf<List<ShortcutInfo>>(emptyList()) }
+    LaunchedEffect(topHitApp?.packageName, query.isEmpty()) {
+        val pkg = topHitApp?.packageName
+        if (pkg == null || query.isEmpty()) {
+            topShortcuts = emptyList()
+            return@LaunchedEffect
+        }
+        topShortcuts = withContext(Dispatchers.IO) {
+            runCatching { loadShortcuts(pkg) }.getOrDefault(emptyList())
+        }
+    }
+
+    val openTopHit: () -> Unit = {
+        if (query.isNotEmpty()) topHitApp?.let(openAppAndRecord)
     }
 
     BackHandler(onBack = onDismiss)
     LaunchedEffect(Unit) {
-        focusRequester.requestFocus()
+        try {
+            focusRequester.requestFocus()
+        } catch (_: Exception) {
+            // Focus can be requested again by tapping the field.
+        }
         try {
             keyboard?.show()
         } catch (_: RuntimeException) {
-            // The keyboard may be unavailable; search still works.
+            // Search remains usable when the keyboard is unavailable.
         }
     }
     LaunchedEffect(query) {
         listState.scrollToItem(0)
     }
 
-    ZuppBackground(modifier.fillMaxSize()) {
-        // Keep touches in the margins from reaching the home gesture view.
-        Box(Modifier.matchParentSize().pointerInput(keyboard) {
-            detectTapGestures(onTap = {
-                try {
-                    keyboard?.hide()
-                } catch (_: RuntimeException) {
-                    // Dismissal is best-effort.
-                }
-            })
-        })
-        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                IconButton(onClick = onDismiss) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close search", tint = ZuppColors.Text)
-                }
-                val style = MaterialTheme.typography.titleLarge
-                BasicTextField(
-                    value = input,
-                    onValueChange = { input = it },
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp)
-                        .focusRequester(focusRequester)
-                        .semantics { contentDescription = "Search apps" },
-                    singleLine = true,
-                    textStyle = style.copy(color = ZuppColors.Text),
-                    cursorBrush = SolidColor(ZuppColors.Accent),
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { openFirst() }),
-                    decorationBox = { field ->
-                        Box(Modifier.fillMaxWidth().heightIn(min = 48.dp), Alignment.CenterStart) {
-                            if (input.isEmpty()) {
-                                Text(
-                                    "Search apps…",
-                                    modifier = Modifier.clearAndSetSemantics {},
-                                    style = style,
-                                    color = ZuppColors.Muted,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            field()
+    Box(modifier.fillMaxSize()) {
+        Box(
+            Modifier
+                .matchParentSize()
+                .background(Color(0xEA07080B))
+                .pointerInput(keyboard) {
+                    detectTapGestures(onTap = {
+                        try {
+                            keyboard?.hide()
+                        } catch (_: RuntimeException) {
+                            // Dismissal is best-effort.
                         }
-                    },
-                )
-            }
-            ZuppDivider(Modifier.padding(horizontal = 20.dp))
+                    })
+                }
+        )
+        Column(Modifier.fillMaxSize().safeDrawingPadding().imePadding()) {
             LazyColumn(
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 state = listState,
-                contentPadding = PaddingValues(top = 8.dp, bottom = 24.dp),
+                contentPadding = PaddingValues(top = 8.dp, bottom = 12.dp),
             ) {
                 if (query.isEmpty()) {
-                    if (quickApps.isNotEmpty()) {
-                        item { SectionLabel("Quick launch", Modifier.padding(horizontal = 16.dp)) }
-                        items(quickApps, key = { "app:${it.key}" }) { app ->
-                            AppRow(
-                                app = app,
-                                query = "",
-                                themedIcons = themedIcons,
-                                showBadge = showBadges && (badges[app.packageName] ?: 0) > 0,
-                                onClick = { onOpenApp(app) },
-                            )
+                    if (suggestionRows.isNotEmpty()) {
+                        item(key = "empty-suggestions-header") {
+                            SearchSectionHeader("Suggestions")
                         }
-                    } else if (apps.isEmpty()) {
-                        item {
-                            EmptyState(
-                                title = "No apps available",
-                                body = "Launchable apps will appear here.",
-                                icon = Icons.Rounded.Search,
+                        items(
+                            items = suggestionRows,
+                            key = { row -> "empty-suggestions:${row.first().key}" },
+                        ) { row ->
+                            SuggestedAppsRow(
+                                row = row,
+                                themedIcons = themedIcons,
+                                showBadges = showBadges,
+                                badges = badges,
+                                onOpenApp = onOpenApp,
                             )
                         }
                     }
                 } else {
-                    items(matchedApps, key = { "app:${it.key}" }) { app ->
-                        AppRow(
-                            app = app,
-                            query = query,
-                            themedIcons = themedIcons,
-                            showBadge = showBadges && (badges[app.packageName] ?: 0) > 0,
-                            onClick = { onOpenApp(app) },
-                        )
-                    }
-                    if (matchedApps.isEmpty()) {
-                        item {
-                            EmptyState(
-                                title = "No matches",
-                                body = "Try an app name, or search the web below.",
-                                icon = Icons.Rounded.Search,
+                    calcResult?.let { result ->
+                        item(key = "calc-result") {
+                            CalcResultCard(
+                                result = result,
+                                copied = copied,
+                                onClick = {
+                                    runCatching {
+                                        context.getSystemService(ClipboardManager::class.java)
+                                            ?.setPrimaryClip(
+                                                ClipData.newPlainText("result", result.copyText)
+                                            )
+                                    }
+                                    copied = true
+                                },
                             )
                         }
                     }
-                    item {
+                    if (topHitApp != null) {
+                        item(key = "top-hit") {
+                            SearchSectionHeader("Top Hit")
+                            TopHitCard(
+                                topHit = topHitApp,
+                                shortcuts = topShortcuts,
+                                fallbackApps = boostedMatches.drop(1).take(
+                                    (3 - topShortcuts.size.coerceAtMost(3)).coerceAtLeast(0)
+                                ),
+                                themedIcons = themedIcons,
+                                showBadges = showBadges,
+                                badges = badges,
+                                onOpenApp = openAppAndRecord,
+                                onOpenShortcut = onOpenShortcut,
+                            )
+                        }
+                    }
+
+                    if (shortcutMatches.isNotEmpty()) {
+                        item(key = "shortcuts-header") {
+                            SearchSectionHeader("Shortcuts", showDivider = true)
+                        }
+                        items(
+                            items = shortcutMatches,
+                            key = { sc -> "shortcut:" + ShortcutSearch.keyOf(sc) },
+                        ) { sc ->
+                            ShortcutResultRow(
+                                candidate = sc,
+                                hostApp = apps.firstOrNull { it.packageName == sc.packageName },
+                                shortcutRepo = shortcutRepo,
+                                onClick = {
+                                    onOpenShortcut(
+                                        ShortcutInfo(
+                                            packageName = sc.packageName,
+                                            shortcutId = sc.shortcutId,
+                                            label = sc.label,
+                                            appLabel = sc.appLabel,
+                                        )
+                                    )
+                                },
+                            )
+                        }
+                    }
+
+                    item(key = "web-suggestions-header") {
+                        SearchSectionHeader("Suggestions", showDivider = true)
+                    }
+                    item(key = "web-search") {
                         WebSearchRow(query = query, onClick = { onWebSearch(query) })
                     }
+                    if (autocompleteApp != null) {
+                        item(key = "autocomplete") {
+                            AutocompleteRow(
+                                app = autocompleteApp,
+                                query = query,
+                                onClick = {
+                                    input = autocompleteApp.label
+                                    try {
+                                        focusRequester.requestFocus()
+                                    } catch (_: Exception) {
+                                        // The field can be focused manually.
+                                    }
+                                    try {
+                                        keyboard?.show()
+                                    } catch (_: RuntimeException) {
+                                        // Keep the completed query even without a keyboard.
+                                    }
+                                },
+                            )
+                        }
+                    }
+
+                    val remainingApps = boostedMatches.drop(1)
+                    if (remainingApps.isNotEmpty()) {
+                        item(key = "apps-header") {
+                            SearchSectionHeader("Apps", showDivider = true)
+                        }
+                        items(
+                            items = remainingApps,
+                            key = { app -> "app-result:${app.key}" },
+                        ) { app ->
+                            AppResultRow(
+                                app = app,
+                                themedIcons = themedIcons,
+                                showBadge = showBadges && (badges[app.packageName] ?: 0) > 0,
+                                onClick = { openAppAndRecord(app) },
+                            )
+                        }
+                    }
+
+                    if (settingsMatches.isNotEmpty()) {
+                        item(key = "settings-header") {
+                            SearchSectionHeader("Settings", showDivider = true)
+                        }
+                        items(
+                            items = settingsMatches,
+                            key = { entry -> "settings:${entry.id}" },
+                        ) { entry ->
+                            SettingsResultRow(
+                                item = entry,
+                                onClick = { onOpenSettingsAction(entry.action) },
+                            )
+                        }
+                    }
                 }
+            }
+
+            SearchPill(
+                input = input,
+                onInputChange = { input = it },
+                showOpen = query.isNotEmpty() && topHitApp != null,
+                onOpen = openTopHit,
+                focusRequester = focusRequester,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SearchSectionHeader(title: String, showDivider: Boolean = false) {
+    Column(Modifier.fillMaxWidth()) {
+        Text(
+            text = title,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 10.dp),
+            color = ZuppColors.Muted,
+            fontSize = 17.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (showDivider) {
+            Box(
+                Modifier
+                    .padding(horizontal = 20.dp)
+                    .fillMaxWidth()
+                    .height(1.dp)
+                    .background(Color(0x24FFFFFF))
+            )
+        }
+    }
+}
+
+@Composable
+private fun TopHitCard(
+    topHit: AppInfo,
+    shortcuts: List<ShortcutInfo>,
+    fallbackApps: List<AppInfo>,
+    themedIcons: Boolean,
+    showBadges: Boolean,
+    badges: Map<String, Int>,
+    onOpenApp: (AppInfo) -> Unit,
+    onOpenShortcut: (ShortcutInfo) -> Unit,
+) {
+    val visibleShortcuts = shortcuts.take(3)
+    val shape = RoundedCornerShape(28.dp)
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 20.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(0xE626282E))
+            .border(1.dp, Color(0x1FFFFFFF), shape)
+            .padding(horizontal = 10.dp, vertical = 16.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        TopHitAppSlot(
+            app = topHit,
+            highlighted = true,
+            themedIcons = themedIcons,
+            showBadge = showBadges && (badges[topHit.packageName] ?: 0) > 0,
+            onClick = { onOpenApp(topHit) },
+            modifier = Modifier.weight(1f),
+        )
+        repeat(3) { index ->
+            val shortcut = visibleShortcuts.getOrNull(index)
+            val fallbackIndex = index - visibleShortcuts.size
+            when {
+                shortcut != null -> ShortcutSlot(
+                    shortcut = shortcut,
+                    onClick = { onOpenShortcut(shortcut) },
+                    modifier = Modifier.weight(1f),
+                )
+                fallbackIndex >= 0 && fallbackIndex < fallbackApps.size -> {
+                    val app = fallbackApps[fallbackIndex]
+                    TopHitAppSlot(
+                        app = app,
+                        highlighted = false,
+                        themedIcons = themedIcons,
+                        showBadge = showBadges && (badges[app.packageName] ?: 0) > 0,
+                        onClick = { onOpenApp(app) },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                else -> Box(Modifier.weight(1f))
             }
         }
     }
 }
 
-private fun rankedApps(apps: List<AppInfo>, query: String): List<AppInfo> {
-    if (query.isEmpty()) return emptyList()
-    val prefixes = mutableListOf<AppInfo>()
-    val substrings = mutableListOf<AppInfo>()
-    val packages = mutableListOf<AppInfo>()
-    for (app in apps) {
-        val index = app.label.indexOf(query, ignoreCase = true)
-        when {
-            index == 0 -> prefixes.add(app)
-            index > 0 -> substrings.add(app)
-            app.packageName.contains(query, ignoreCase = true) -> packages.add(app)
+@Composable
+private fun TopHitAppSlot(
+    app: AppInfo,
+    highlighted: Boolean,
+    themedIcons: Boolean,
+    showBadge: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
+            if (highlighted) {
+                val ringShape = RoundedCornerShape(18.dp)
+                Box(
+                    Modifier
+                        .size(68.dp)
+                        .clip(ringShape)
+                        .border(2.dp, Color(0x80FFFFFF), ringShape)
+                        .padding(2.dp)
+                ) {
+                    SearchAppIcon(
+                        app = app,
+                        size = 64.dp,
+                        corner = 16.dp,
+                        themedIcons = themedIcons,
+                        showBadge = showBadge,
+                    )
+                }
+            } else {
+                SearchAppIcon(
+                    app = app,
+                    size = 56.dp,
+                    corner = 14.dp,
+                    themedIcons = themedIcons,
+                    showBadge = showBadge,
+                )
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = app.label,
+            color = ZuppColors.Text,
+            fontSize = 13.sp,
+            fontWeight = if (highlighted) FontWeight.Medium else FontWeight.Normal,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun ShortcutSlot(
+    shortcut: ShortcutInfo,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
+        Box(Modifier.fillMaxWidth().height(72.dp), contentAlignment = Alignment.Center) {
+            Box(
+                Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF3A3D45)),
+                contentAlignment = Alignment.Center,
+            ) {
+                val icon = shortcut.icon
+                if (icon != null) {
+                    Image(
+                        bitmap = icon,
+                        contentDescription = null,
+                        modifier = Modifier.size(32.dp).clip(CircleShape),
+                    )
+                } else {
+                    Text(
+                        text = shortcut.label.ifBlank { shortcut.appLabel }.take(1).uppercase(),
+                        color = ZuppColors.Text,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.height(5.dp))
+        Text(
+            text = shortcut.label,
+            color = Color(0xE6FFFFFF),
+            fontSize = 12.sp,
+            lineHeight = 15.sp,
+            textAlign = TextAlign.Center,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SuggestedAppsRow(
+    row: List<AppInfo>,
+    themedIcons: Boolean,
+    showBadges: Boolean,
+    badges: Map<String, Int>,
+    onOpenApp: (AppInfo) -> Unit,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        verticalAlignment = Alignment.Top,
+    ) {
+        repeat(4) { index ->
+            val app = row.getOrNull(index)
+            if (app == null) {
+                Box(Modifier.weight(1f))
+            } else {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onOpenApp(app) }
+                        .padding(horizontal = 3.dp, vertical = 4.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    SearchAppIcon(
+                        app = app,
+                        size = 56.dp,
+                        corner = 14.dp,
+                        themedIcons = themedIcons,
+                        showBadge = showBadges && (badges[app.packageName] ?: 0) > 0,
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        text = app.label,
+                        color = ZuppColors.Text,
+                        fontSize = 12.sp,
+                        textAlign = TextAlign.Center,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
         }
     }
-    return prefixes + substrings + packages
 }
 
 @Composable
@@ -231,34 +644,245 @@ private fun WebSearchRow(query: String, onClick: () -> Unit) {
             .fillMaxWidth()
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 12.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size(44.dp).clip(MaterialTheme.shapes.small).background(ZuppColors.Accent.copy(alpha = 0.12f)),
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0x1AFFFFFF)),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Public,
                 contentDescription = null,
-                tint = ZuppColors.Accent,
-                modifier = Modifier.size(22.dp),
+                tint = Color(0xE6FFFFFF),
+                modifier = Modifier.size(21.dp),
             )
         }
+        Spacer(Modifier.width(14.dp))
         Text(
-            text = "Search the web for \u201C$query\u201D",
-            style = MaterialTheme.typography.titleMedium,
-            color = ZuppColors.Accent,
+            text = query,
+            modifier = Modifier.weight(1f),
+            color = ZuppColors.Text,
+            fontSize = 20.sp,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+        Spacer(Modifier.width(12.dp))
+        Icon(
+            imageVector = Icons.Rounded.NorthEast,
+            contentDescription = null,
+            tint = Color(0xCCFFFFFF),
+            modifier = Modifier.size(22.dp),
         )
     }
 }
 
 @Composable
-private fun AppRow(
+private fun AutocompleteRow(app: AppInfo, query: String, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(Color(0x12FFFFFF)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Search,
+                contentDescription = null,
+                tint = ZuppColors.Muted,
+                modifier = Modifier.size(21.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = app.label.substring(0, query.length),
+                color = ZuppColors.Text,
+                fontSize = 18.sp,
+                maxLines = 1,
+            )
+            Text(
+                text = app.label.substring(query.length),
+                modifier = Modifier.weight(1f),
+                color = ZuppColors.Muted,
+                fontSize = 18.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CalcResultCard(
+    result: CalcResult,
+    copied: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(24.dp)
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 20.dp)
+            .padding(top = 4.dp, bottom = 8.dp)
+            .fillMaxWidth()
+            .clip(shape)
+            .background(Color(0xFF26282E))
+            .border(1.dp, Color(0x1FFFFFFF), shape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 18.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = result.resultText,
+                color = ZuppColors.Text,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = result.expressionLabel,
+                color = ZuppColors.Muted,
+                fontSize = 14.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = if (copied) "Copied ✓" else "Tap to copy",
+            color = ZuppColors.Muted,
+            fontSize = 12.sp,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ShortcutResultRow(
+    candidate: ShortcutCandidate,
+    hostApp: AppInfo?,
+    shortcutRepo: SpotlightShortcutRepository,
+    onClick: () -> Unit,
+) {
+    val loadedIcon by produceState<ImageBitmap?>(
+        initialValue = null,
+        candidate.packageName,
+        candidate.shortcutId,
+    ) {
+        value = shortcutRepo.loadIcon(candidate.packageName, candidate.shortcutId)
+    }
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(Modifier.size(42.dp)) {
+            val bitmap = loadedIcon ?: hostApp?.icon
+            if (bitmap != null) {
+                Image(
+                    bitmap = bitmap,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(11.dp)),
+                )
+            } else {
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(11.dp))
+                        .background(ZuppColors.PanelHi)
+                        .clearAndSetSemantics {},
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = candidate.label.ifBlank { candidate.appLabel }
+                            .take(1).uppercase(),
+                        color = ZuppColors.Text,
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = candidate.label,
+                color = ZuppColors.Text,
+                fontSize = 17.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = candidate.appLabel,
+                color = ZuppColors.Muted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsResultRow(item: SettingsShortcut, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .padding(horizontal = 20.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(40.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(ZuppColors.PanelHi),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Settings,
+                contentDescription = null,
+                tint = Color(0xE6FFFFFF),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        Spacer(Modifier.width(14.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = item.title,
+                color = ZuppColors.Text,
+                fontSize = 17.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = item.subtitle,
+                color = ZuppColors.Muted,
+                fontSize = 13.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun AppResultRow(
     app: AppInfo,
-    query: String,
     themedIcons: Boolean,
     showBadge: Boolean,
     onClick: () -> Unit,
@@ -267,67 +891,177 @@ private fun AppRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable(onClick = onClick)
-            .padding(horizontal = 20.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
+            .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(44.dp)) {
-            val tile = Modifier.size(44.dp).clip(MaterialTheme.shapes.small)
-            val icon = app.icon
-            val mono = app.iconMonochrome
-            if (themedIcons && mono != null) {
-                Image(
-                    bitmap = mono,
-                    contentDescription = null,
-                    modifier = tile.background(ZuppColors.PanelHi).padding(7.dp),
-                    colorFilter = ColorFilter.tint(ZuppColors.Text),
-                )
-            } else if (icon != null) {
-                Image(bitmap = icon, contentDescription = null, modifier = tile)
-            } else {
-                Box(
-                    modifier = tile.background(ZuppColors.PanelHi).clearAndSetSemantics {},
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Text(
-                        app.label.ifBlank { app.packageName }.take(1).uppercase(),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = ZuppColors.Text,
-                    )
-                }
-            }
-            if (showBadge) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .size(9.dp)
-                        .clip(CircleShape)
-                        .background(ZuppColors.Accent),
+        SearchAppIcon(
+            app = app,
+            size = 56.dp,
+            corner = 14.dp,
+            themedIcons = themedIcons,
+            showBadge = showBadge,
+        )
+        Spacer(Modifier.width(16.dp))
+        Text(
+            text = app.label,
+            modifier = Modifier.weight(1f),
+            color = ZuppColors.Text,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Normal,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun SearchAppIcon(
+    app: AppInfo,
+    size: Dp,
+    corner: Dp,
+    themedIcons: Boolean,
+    showBadge: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier.size(size)) {
+        val tile = Modifier.fillMaxSize().clip(RoundedCornerShape(corner))
+        val icon = app.icon
+        val mono = app.iconMonochrome
+        if (themedIcons && mono != null) {
+            Image(
+                bitmap = mono,
+                contentDescription = null,
+                modifier = tile.background(ZuppColors.PanelHi).padding(size * 0.16f),
+                colorFilter = ColorFilter.tint(ZuppColors.Text),
+            )
+        } else if (icon != null) {
+            Image(bitmap = icon, contentDescription = null, modifier = tile)
+        } else {
+            Box(
+                modifier = tile.background(ZuppColors.PanelHi).clearAndSetSemantics {},
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(
+                    text = app.label.ifBlank { app.packageName }.take(1).uppercase(),
+                    color = ZuppColors.Text,
+                    fontSize = if (size >= 56.dp) 22.sp else 18.sp,
+                    fontWeight = FontWeight.Medium,
                 )
             }
         }
-        Column(Modifier.weight(1f)) {
-            val label = remember(app.label, query) {
-                buildAnnotatedString {
-                    append(app.label)
-                    if (query.isNotEmpty()) {
-                        val highlight = SpanStyle(color = ZuppColors.Accent)
-                        var start = app.label.indexOf(query, ignoreCase = true)
-                        while (start >= 0) {
-                            val end = start + query.length
-                            addStyle(highlight, start, end)
-                            start = app.label.indexOf(query, startIndex = end, ignoreCase = true)
-                        }
-                    }
-                }
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.titleMedium,
-                color = ZuppColors.Text,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
+        if (showBadge) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .size(10.dp)
+                    .clip(CircleShape)
+                    .background(ZuppColors.Accent),
             )
+        }
+    }
+}
+
+@Composable
+private fun SearchPill(
+    input: String,
+    onInputChange: (String) -> Unit,
+    showOpen: Boolean,
+    onOpen: () -> Unit,
+    focusRequester: FocusRequester,
+) {
+    val pillShape = RoundedCornerShape(50)
+    Row(
+        modifier = Modifier
+            .padding(horizontal = 20.dp)
+            .padding(top = 4.dp, bottom = 12.dp)
+            .fillMaxWidth()
+            .height(56.dp)
+            .clip(pillShape)
+            .background(Color(0xE62B2D33))
+            .border(1.dp, Color(0x26FFFFFF), pillShape)
+            .padding(horizontal = 16.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Search,
+            contentDescription = null,
+            tint = Color(0xE6FFFFFF),
+            modifier = Modifier.size(24.dp),
+        )
+        Spacer(Modifier.width(12.dp))
+        BasicTextField(
+            value = input,
+            onValueChange = onInputChange,
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .semantics { contentDescription = "Search apps" },
+            singleLine = true,
+            textStyle = MaterialTheme.typography.titleLarge.copy(
+                color = ZuppColors.Text,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Normal,
+            ),
+            cursorBrush = SolidColor(ZuppColors.Accent),
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Go),
+            keyboardActions = KeyboardActions(
+                onGo = { onOpen() },
+                onSearch = { onOpen() },
+                onDone = { onOpen() },
+            ),
+            decorationBox = { field ->
+                Box(
+                    Modifier.fillMaxWidth().heightIn(min = 32.dp),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (input.isEmpty()) {
+                        Text(
+                            text = "Search",
+                            modifier = Modifier.clearAndSetSemantics {},
+                            color = ZuppColors.Muted,
+                            fontSize = 22.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    field()
+                }
+            },
+        )
+        if (showOpen) {
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(Color(0x33FFFFFF))
+                    .clickable(onClick = onOpen)
+                    .padding(horizontal = 10.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = "Open",
+                    color = Color(0xCCFFFFFF),
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            }
+        }
+        if (input.isNotEmpty()) {
+            Spacer(Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFFE8E8ED))
+                    .clickable { onInputChange("") },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = "Clear search",
+                    tint = Color(0xFF222428),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }

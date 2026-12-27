@@ -16,8 +16,9 @@ class ShortcutRepository(context: Context) {
             val launcherApps = appContext.getSystemService(LauncherApps::class.java)
                 ?: return emptyList()
             val query = ShortcutQuery().setPackage(packageName).setQueryFlags(
-                ShortcutQuery.FLAG_MATCH_DYNAMIC or ShortcutQuery.FLAG_MATCH_MANIFEST or
-                    ShortcutQuery.FLAG_MATCH_PINNED,
+                // No FLAG_MATCH_PINNED: pinned shortcuts can belong to another launcher and
+                // fail to launch with SecurityException.
+                ShortcutQuery.FLAG_MATCH_DYNAMIC or ShortcutQuery.FLAG_MATCH_MANIFEST,
             )
             val shortcuts = launcherApps.getShortcuts(query, Process.myUserHandle()).orEmpty()
             if (shortcuts.isEmpty()) return emptyList()

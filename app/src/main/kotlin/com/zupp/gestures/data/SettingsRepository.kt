@@ -54,9 +54,9 @@ class SettingsRepository private constructor(context: Context) {
             } else {
                 loaded
             }
-            // Swipe up is unbound by default (iPhone-style panes; user assigns it later).
-            // Clear the old default only when it is still the default OPEN_APP_DRAWER binding.
-            if (saved[SWIPE_UP_CLEARED] != true) {
+            // Legacy pane-model migration: clear the old default only when it is still the
+            // default OPEN_APP_DRAWER binding. The bottom-up drawer migration below restores it.
+            val withoutLegacySwipeUp = if (saved[SWIPE_UP_CLEARED] != true) {
                 val removeDefault = withRotation[GestureId.SWIPE_UP]?.type == ActionType.OPEN_APP_DRAWER
                 persist {
                     putBoolean(SWIPE_UP_CLEARED, true)
@@ -66,6 +66,37 @@ class SettingsRepository private constructor(context: Context) {
             } else {
                 withRotation
             }
+            var next = withoutLegacySwipeUp
+            val seedSwipeUpDrawer = saved[SWIPE_UP_DRAWER_V2] != true
+            val migrateSwipeDownSearch = saved[SWIPE_DOWN_SEARCH_V1] != true
+            if (seedSwipeUpDrawer || migrateSwipeDownSearch) {
+                val swipeUpDrawer = if (seedSwipeUpDrawer && next[GestureId.SWIPE_UP] == null) {
+                    defaultBindings.getValue(GestureId.SWIPE_UP)
+                } else {
+                    null
+                }
+                if (swipeUpDrawer != null) next = next + (GestureId.SWIPE_UP to swipeUpDrawer)
+                val swipeDownSearch = if (
+                    migrateSwipeDownSearch &&
+                    next[GestureId.SWIPE_DOWN]?.type == ActionType.EXPAND_NOTIFICATIONS
+                ) {
+                    defaultBindings.getValue(GestureId.SWIPE_DOWN)
+                } else {
+                    null
+                }
+                if (swipeDownSearch != null) next = next + (GestureId.SWIPE_DOWN to swipeDownSearch)
+                persist {
+                    if (seedSwipeUpDrawer) putBoolean(SWIPE_UP_DRAWER_V2, true)
+                    if (migrateSwipeDownSearch) putBoolean(SWIPE_DOWN_SEARCH_V1, true)
+                    if (swipeUpDrawer != null) {
+                        putString(key(GestureId.SWIPE_UP), ActionCodec.encode(swipeUpDrawer))
+                    }
+                    if (swipeDownSearch != null) {
+                        putString(key(GestureId.SWIPE_DOWN), ActionCodec.encode(swipeDownSearch))
+                    }
+                }
+            }
+            next
         } else {
             writeDefaults()
             defaultBindings
@@ -118,6 +149,8 @@ class SettingsRepository private constructor(context: Context) {
             putBoolean(INITIALIZED, true)
             putBoolean(ROTATION_SEEDED, true)
             putBoolean(SWIPE_UP_CLEARED, true)
+            putBoolean(SWIPE_UP_DRAWER_V2, true)
+            putBoolean(SWIPE_DOWN_SEARCH_V1, true)
             for (gesture in GestureId.entries) {
                 val action = defaultBindings[gesture]
                 if (action == null) remove(key(gesture)) else putString(key(gesture), ActionCodec.encode(action))
@@ -204,6 +237,8 @@ class SettingsRepository private constructor(context: Context) {
         private const val DOCK_STOCK_SEEDED = "dock_stock_seeded_v1"
         private const val ROTATION_SEEDED = "rotation_seeded_v1"
         private const val SWIPE_UP_CLEARED = "swipe_up_cleared_v1"
+        private const val SWIPE_UP_DRAWER_V2 = "swipe_up_drawer_v2"
+        private const val SWIPE_DOWN_SEARCH_V1 = "swipe_down_search_v1"
 
         private val ROTATION_GESTURES = listOf(
             GestureId.ROTATE_CLOCKWISE,
@@ -218,8 +253,9 @@ class SettingsRepository private constructor(context: Context) {
         }
 
         val defaultBindings: Map<GestureId, ActionSpec> = buildMap {
-            // Swipe up intentionally unbound (user assigns it later).
-            put(GestureId.SWIPE_DOWN, ActionSpec.builtin(ActionType.EXPAND_NOTIFICATIONS))
+            // Swipe up opens the bottom-up App Drawer by default.
+            put(GestureId.SWIPE_UP, ActionSpec.builtin(ActionType.OPEN_APP_DRAWER))
+            put(GestureId.SWIPE_DOWN, ActionSpec.builtin(ActionType.OPEN_ZUPP_SEARCH))
             put(GestureId.DOUBLE_TAP, ActionSpec.builtin(ActionType.LOCK_SCREEN))
             put(GestureId.DOUBLE_TAP_SWIPE_UP, ActionSpec.builtin(ActionType.OPEN_RECENTS))
             put(GestureId.DOUBLE_TAP_SWIPE_DOWN, ActionSpec.builtin(ActionType.OPEN_ASSISTANT))

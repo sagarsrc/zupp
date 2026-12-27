@@ -12,7 +12,8 @@ class DefaultBindingsTest {
     @Test
     fun theDocumentedGesturesAreBound() {
         val expected = mapOf(
-            GestureId.SWIPE_DOWN to ActionType.EXPAND_NOTIFICATIONS,
+            GestureId.SWIPE_UP to ActionType.OPEN_APP_DRAWER,
+            GestureId.SWIPE_DOWN to ActionType.OPEN_ZUPP_SEARCH,
             GestureId.DOUBLE_TAP to ActionType.LOCK_SCREEN,
             GestureId.DOUBLE_TAP_SWIPE_UP to ActionType.OPEN_RECENTS,
             GestureId.DOUBLE_TAP_SWIPE_DOWN to ActionType.OPEN_ASSISTANT,

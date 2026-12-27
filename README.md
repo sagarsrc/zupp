@@ -10,10 +10,11 @@ Zupp is a gesture launcher for Android 17 (API 37), minSdk 31. Swipe up to brows
 - Toggle haptic feedback, hide the dock or reset gesture bindings to their defaults.
 
 **Launcher baseline (pane model)**
-- Panes, left → right: **Groups** · **Home** (always decluttered) · optional extra panes · **App Drawer** (extreme right). Unbound SWIPE_LEFT/SWIPE_RIGHT move between panes; a thin centred indicator shows Home/extra panes (extremes are self-evident: Groups has a Home chip, Drawer has X/Back).
-- **Groups pane**: 12 default sections (AI & Agents, Communication, Social, Media, Productivity, Shopping, Payments, Food & Travel, Health, Games, Utilities, Other) built from app categories; **Edit sections → ＋ Section** to add your own; open a section and **long-press an app → Move to…** to choose its section (persisted overrides). Stock launcher's Agents apps live in AI & Agents.
-- **Home pane**: clock, date, hint and the stock quick-launch dock (Phone, Messages, Chrome, Camera) only — no app grid, no Apps folder logo; swipe up opens the App Drawer pane. Long-press empty home: Add a pane, Wallpaper & style, Zupp settings, Change home app. Indicator **Edit** → ＋ Pane / Remove; extra panes are full 4×5 workspaces with drag & drop and folders.
-- **App Drawer pane**: stock-style 4-app Suggested row above a divider, A–Z grid, drag-scrub rail, quick chips (Zupp settings · Home app · Android settings · App info), close X, long-press menu, notification dots, search (apps + web search row).
+- Panes, left → right: **Groups** · **Home** (always decluttered) · optional extra panes. There is **no extreme-right App Drawer pane** — unbound SWIPE_LEFT/SWIPE_RIGHT move between Groups and Home/extra panes only.
+- **Groups pane**: 12 default sections (AI & Agents, Communication, Social, Media, Productivity, Shopping, Payments, Food & Travel, Health, Games, Utilities, Other) built from app categories; **Edit sections → ＋ Section** to add your own; open a section and **long-press an app → Move to…** to choose its section (persisted overrides). Pull down inside Groups opens Groups search.
+- **Home pane**: decluttered workspace + settings gear + stock quick-launch dock. **Swipe up** slides the **App Drawer** up from the bottom (slide-down/Back/Home or close button dismisses). **Swipe down** opens **iPhone-style Spotlight search** (Zupp Search). Long-press empty home: Add a pane, Wallpaper & style, Zupp settings, Change home app.
+- **Spotlight search (`ZuppSearch`)**: dark dimmed overlay, keyboard auto-open, **Top Hit** card (top match + app shortcuts or next matches), cross-app **Shortcuts** section (search inside all apps' shortcuts), **Suggestions** (web search with ↗ + inline query completion), **Apps** list, **Settings** deep links, inline **calculator + unit conversion** card (tap to copy), and **query → app memory** that learns your chosen app per query. Floating bottom search pill sits above the keyboard (magnifier, `Open` hint chip, `×` clear button, IME Go arrow launches Top Hit). Pull down with empty query shows suggested apps. Home behind search never squeezes on keyboard open.
+- **App Drawer (bottom-up sheet)**: stock-style 4-app Suggested row above a divider, A–Z grid, drag-scrub rail, search pill, settings gear, close button, long-press menu, notification dots.
 - **App long-press menu** (anywhere): app shortcuts, **Add to Home screen**, **App info**, **Uninstall**.
 - **Personalization**: wallpaper behind home, **Wallpaper & style** deep-link (Pixel picker direct), **Wallpaper colours** (Material You accent), **Themed icons**.
 - **Notifications**: optional **Notification dots** via a `NotificationListenerService` that only counts notifications per package.
@@ -26,7 +27,7 @@ Tap the gear on Home, select an input and choose an action. Choose **Not set** t
 | Input | Default action | Assignable action |
 | --- | --- | --- |
 | Swipe up | Open app drawer | Any of 11 |
-| Swipe down | Expand notifications | Any of 11 |
+| Swipe down | Open Zupp Search | Any of 11 |
 | Swipe left | Not set | Any of 11 |
 | Swipe right | Not set | Any of 11 |
 | Double tap | Lock screen | Any of 11 |
