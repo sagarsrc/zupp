@@ -104,6 +104,7 @@ fun ZuppSearch(
     lookupChoiceApp: (String) -> String? = { null },
     onRecordAppChoice: (String, String) -> Unit = { _, _ -> },
     onOpenSettingsAction: (String) -> Unit = {},
+    scrimColor: Color = Color(0xEA07080B),
     modifier: Modifier = Modifier,
 ) {
     var input by rememberSaveable { mutableStateOf("") }
@@ -232,7 +233,7 @@ fun ZuppSearch(
         Box(
             Modifier
                 .matchParentSize()
-                .background(Color(0xEA07080B))
+                .background(scrimColor)
                 .pointerInput(keyboard) {
                     detectTapGestures(onTap = {
                         try {
@@ -419,7 +420,7 @@ private fun SearchSectionHeader(title: String, showDivider: Boolean = false) {
                     .padding(horizontal = 20.dp)
                     .fillMaxWidth()
                     .height(1.dp)
-                    .background(Color(0x24FFFFFF))
+                    .background(ZuppColors.Stroke)
             )
         }
     }
@@ -443,8 +444,8 @@ private fun TopHitCard(
             .padding(horizontal = 20.dp)
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0xE626282E))
-            .border(1.dp, Color(0x1FFFFFFF), shape)
+            .background(ZuppColors.Panel.copy(alpha = 0.94f))
+            .border(1.dp, ZuppColors.Stroke, shape)
             .padding(horizontal = 10.dp, vertical = 16.dp),
         verticalAlignment = Alignment.Top,
     ) {
@@ -505,8 +506,12 @@ private fun TopHitAppSlot(
                     Modifier
                         .size(68.dp)
                         .clip(ringShape)
-                        .border(2.dp, Color(0x80FFFFFF), ringShape)
-                        .padding(2.dp)
+                        .border(
+                            2.dp,
+                            if (ZuppColors.darkSurfaces) Color(0x80FFFFFF) else ZuppColors.Accent.copy(alpha = 0.65f),
+                            ringShape,
+                        )
+                        .padding(2.dp),
                 ) {
                     SearchAppIcon(
                         app = app,
@@ -557,7 +562,7 @@ private fun ShortcutSlot(
                 Modifier
                     .size(56.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF3A3D45)),
+                    .background(ZuppColors.PanelHi),
                 contentAlignment = Alignment.Center,
             ) {
                 val icon = shortcut.icon
@@ -580,7 +585,7 @@ private fun ShortcutSlot(
         Spacer(Modifier.height(5.dp))
         Text(
             text = shortcut.label,
-            color = Color(0xE6FFFFFF),
+            color = ZuppColors.Text,
             fontSize = 12.sp,
             lineHeight = 15.sp,
             textAlign = TextAlign.Center,
@@ -650,13 +655,13 @@ private fun WebSearchRow(query: String, onClick: () -> Unit) {
             modifier = Modifier
                 .size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0x1AFFFFFF)),
+                .background(ZuppColors.Stroke),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
                 imageVector = Icons.Rounded.Public,
                 contentDescription = null,
-                tint = Color(0xE6FFFFFF),
+                tint = ZuppColors.Text.copy(alpha = 0.85f),
                 modifier = Modifier.size(21.dp),
             )
         }
@@ -673,7 +678,7 @@ private fun WebSearchRow(query: String, onClick: () -> Unit) {
         Icon(
             imageVector = Icons.Rounded.NorthEast,
             contentDescription = null,
-            tint = Color(0xCCFFFFFF),
+            tint = ZuppColors.Muted,
             modifier = Modifier.size(22.dp),
         )
     }
@@ -692,7 +697,7 @@ private fun AutocompleteRow(app: AppInfo, query: String, onClick: () -> Unit) {
             modifier = Modifier
                 .size(40.dp)
                 .clip(RoundedCornerShape(12.dp))
-                .background(Color(0x12FFFFFF)),
+                .background(ZuppColors.Stroke),
             contentAlignment = Alignment.Center,
         ) {
             Icon(
@@ -735,8 +740,8 @@ private fun CalcResultCard(
             .padding(top = 4.dp, bottom = 8.dp)
             .fillMaxWidth()
             .clip(shape)
-            .background(Color(0xFF26282E))
-            .border(1.dp, Color(0x1FFFFFFF), shape)
+            .background(ZuppColors.Panel)
+            .border(1.dp, ZuppColors.Stroke, shape)
             .clickable(onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -856,7 +861,7 @@ private fun SettingsResultRow(item: SettingsShortcut, onClick: () -> Unit) {
             Icon(
                 imageVector = Icons.Rounded.Settings,
                 contentDescription = null,
-                tint = Color(0xE6FFFFFF),
+                tint = ZuppColors.Text.copy(alpha = 0.85f),
                 modifier = Modifier.size(20.dp),
             )
         }
@@ -970,6 +975,8 @@ private fun SearchPill(
     focusRequester: FocusRequester,
 ) {
     val pillShape = RoundedCornerShape(50)
+    val clearBg = if (ZuppColors.darkSurfaces) Color(0xFFE8E8ED) else Color(0xFF3A3D45)
+    val clearTint = if (ZuppColors.darkSurfaces) Color(0xFF222428) else Color(0xFFF4F5F7)
     Row(
         modifier = Modifier
             .padding(horizontal = 20.dp)
@@ -977,15 +984,15 @@ private fun SearchPill(
             .fillMaxWidth()
             .height(56.dp)
             .clip(pillShape)
-            .background(Color(0xE62B2D33))
-            .border(1.dp, Color(0x26FFFFFF), pillShape)
+            .background(ZuppColors.PanelHi)
+            .border(1.dp, ZuppColors.Stroke, pillShape)
             .padding(horizontal = 16.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
             imageVector = Icons.Rounded.Search,
             contentDescription = null,
-            tint = Color(0xE6FFFFFF),
+            tint = ZuppColors.Text.copy(alpha = 0.85f),
             modifier = Modifier.size(24.dp),
         )
         Spacer(Modifier.width(12.dp))
@@ -1033,13 +1040,13 @@ private fun SearchPill(
             Box(
                 modifier = Modifier
                     .clip(RoundedCornerShape(8.dp))
-                    .background(Color(0x33FFFFFF))
+                    .background(ZuppColors.PanelHi)
                     .clickable(onClick = onOpen)
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             ) {
                 Text(
                     text = "Open",
-                    color = Color(0xCCFFFFFF),
+                    color = ZuppColors.Text,
                     fontSize = 12.sp,
                     fontWeight = FontWeight.Medium,
                 )
@@ -1051,14 +1058,14 @@ private fun SearchPill(
                 modifier = Modifier
                     .size(28.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFFE8E8ED))
+                    .background(clearBg)
                     .clickable { onInputChange("") },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
                     imageVector = Icons.Rounded.Close,
                     contentDescription = "Clear search",
-                    tint = Color(0xFF222428),
+                    tint = clearTint,
                     modifier = Modifier.size(18.dp),
                 )
             }

@@ -8,11 +8,12 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
-import androidx.compose.ui.platform.LocalContext
+import androidx.core.view.WindowCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.zupp.gestures.data.AppearanceResolver
 import com.zupp.gestures.data.SettingsRepository
 import com.zupp.gestures.ui.app.AppRoot
 import com.zupp.gestures.ui.theme.ZuppTheme
@@ -48,12 +49,19 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val settings = SettingsRepository.get(this)
-            val wallpaperColors by settings.wallpaperColors.collectAsStateWithLifecycle()
-            val context = LocalContext.current
-            val dynamicAccent = remember(wallpaperColors) {
-                if (wallpaperColors) dynamicDarkColorScheme(context).primary else null
+            val appThemeMode by settings.appThemeMode.collectAsStateWithLifecycle()
+            val accentPreference by settings.accentPreference.collectAsStateWithLifecycle()
+            val dark = AppearanceResolver.resolveDarkMode(appThemeMode, isSystemInDarkTheme())
+            SideEffect {
+                WindowCompat.getInsetsController(window, window.decorView).apply {
+                    isAppearanceLightStatusBars = !dark
+                    isAppearanceLightNavigationBars = !dark
+                }
             }
-            ZuppTheme(dynamicAccent = dynamicAccent) {
+            ZuppTheme(
+                appThemeMode = appThemeMode,
+                accentPreference = accentPreference,
+            ) {
                 AppRoot(settings = settings)
             }
         }

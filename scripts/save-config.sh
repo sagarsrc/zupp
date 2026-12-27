@@ -132,11 +132,17 @@ echo "[save-config] Using adb device serial: $SERIAL"
 "${A[@]}" shell am start -n "$ACT" >/dev/null
 sleep 2
 
-# MainActivity can restore Zupp Settings via rememberSaveable — return to Home first if needed.
-if ui_dump && ! grep -q 'content-desc="Zupp settings"' "$TMP_DIR/ui.xml"; then
-  tap_and_run --desc "Back" || "${A[@]}" shell input keyevent KEYCODE_HOME || true
+# MainActivity can restore Zupp Settings (or nested gesture detail) via rememberSaveable —
+# Back out until the Home gear is present.
+for backStep in 1 2 3 4; do
+  if ui_dump && grep -q 'content-desc="Zupp settings"' "$TMP_DIR/ui.xml"; then
+    break
+  fi
+  if ! tap_and_run --desc "Back"; then
+    "${A[@]}" shell input keyevent KEYCODE_BACK || true
+  fi
   sleep 1.5
-fi
+done
 
 # Open Zupp Settings via the Home gear ("Zupp settings") — retry until Settings opens.
 SETTINGS_OPEN=0

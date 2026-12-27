@@ -464,7 +464,7 @@ fun AppDrawer(
                         Text(
                             text = "Done",
                             style = MaterialTheme.typography.labelMedium,
-                            color = ZuppColors.Ink,
+                            color = ZuppColors.OnAccent,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(50))
                                 .background(ZuppColors.Accent)

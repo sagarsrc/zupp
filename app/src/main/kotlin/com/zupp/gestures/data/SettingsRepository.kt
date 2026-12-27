@@ -2,6 +2,7 @@ package com.zupp.gestures.data
 
 import android.content.Context
 import android.content.SharedPreferences
+import android.provider.Settings
 import android.util.Log
 import com.zupp.gestures.core.model.ActionSpec
 import com.zupp.gestures.core.model.ActionType
@@ -11,6 +12,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 
 class SettingsRepository private constructor(context: Context) {
+    private val appContext: Context = context.applicationContext
     private val preferences: SharedPreferences?
     private val mutableBindings: MutableStateFlow<Map<GestureId, ActionSpec>>
     private val mutableDockPackages: MutableStateFlow<List<String>>
@@ -24,6 +26,11 @@ class SettingsRepository private constructor(context: Context) {
     private val mutableWallpaperDim: MutableStateFlow<Float>
     private val mutableLabelShadowStrength: MutableStateFlow<Float>
     private val mutableLogoOnlyHome: MutableStateFlow<Boolean>
+    private val mutableAppThemeMode: MutableStateFlow<SystemThemeMode>
+    private val mutableAccentPreference: MutableStateFlow<AccentPreference>
+    private val mutableThemedIconsMode: MutableStateFlow<ThemedIconsPreference>
+    private val mutableSpotlightScrim: MutableStateFlow<Float>
+    private val mutableDrawerScrim: MutableStateFlow<Float>
     private val stockDockSeeded: Boolean
 
     init {
@@ -110,8 +117,39 @@ class SettingsRepository private constructor(context: Context) {
         mutableDockVisible = MutableStateFlow(saved[DOCK_VISIBLE] as? Boolean ?: true)
         mutableHapticsEnabled = MutableStateFlow(saved[HAPTICS] as? Boolean ?: true)
         mutableOnboardingComplete = MutableStateFlow(saved[ONBOARDING] as? Boolean ?: false)
-        mutableThemedIcons = MutableStateFlow(saved[THEMED_ICONS] as? Boolean ?: false)
-        mutableWallpaperColors = MutableStateFlow(saved[WALLPAPER_COLORS] as? Boolean ?: false)
+        val initialThemedIconsMode = if (saved[THEMED_ICONS_MODE] is String) {
+            ThemedIconsPreference.fromPref(saved[THEMED_ICONS_MODE] as String)
+        } else if (saved[THEMED_ICONS] == true) {
+            ThemedIconsPreference.ON
+        } else {
+            ThemedIconsPreference.SYSTEM
+        }
+        val initialAccentPreference = if (saved[ACCENT_MODE] is String) {
+            AccentPreference.fromPref(saved[ACCENT_MODE] as String)
+        } else if (saved[WALLPAPER_COLORS] == true) {
+            AccentPreference.WALLPAPER
+        } else {
+            AccentPreference.SYSTEM
+        }
+        mutableThemedIcons = MutableStateFlow(initialThemedIconsMode == ThemedIconsPreference.ON)
+        mutableWallpaperColors = MutableStateFlow(initialAccentPreference == AccentPreference.WALLPAPER)
+        mutableAppThemeMode = MutableStateFlow(
+            if (saved[APP_THEME_MODE] is String) {
+                SystemThemeMode.fromPref(saved[APP_THEME_MODE] as String)
+            } else {
+                SystemThemeMode.SYSTEM
+            },
+        )
+        mutableAccentPreference = MutableStateFlow(initialAccentPreference)
+        mutableThemedIconsMode = MutableStateFlow(initialThemedIconsMode)
+        mutableSpotlightScrim = MutableStateFlow(
+            ((saved[SPOTLIGHT_SCRIM] as? Number)?.toFloat() ?: AppearanceResolver.AUTO_SCRIM)
+                .let { if (it < 0f) AppearanceResolver.AUTO_SCRIM else it },
+        )
+        mutableDrawerScrim = MutableStateFlow(
+            ((saved[DRAWER_SCRIM] as? Number)?.toFloat() ?: AppearanceResolver.AUTO_SCRIM)
+                .let { if (it < 0f) AppearanceResolver.AUTO_SCRIM else it },
+        )
         mutableNotificationDots = MutableStateFlow(saved[NOTIFICATION_DOTS] as? Boolean ?: true)
         mutableWallpaperEnabled = MutableStateFlow(saved[WALLPAPER_ENABLED] as? Boolean ?: false)
         mutableWallpaperDim = MutableStateFlow(
@@ -127,13 +165,23 @@ class SettingsRepository private constructor(context: Context) {
             saved[WALLPAPER_ENABLED] !is Boolean ||
             saved[WALLPAPER_DIM] !is Number ||
             saved[LABEL_SHADOW_STRENGTH] !is Number ||
-            saved[LOGO_ONLY_HOME] !is Boolean
+            saved[LOGO_ONLY_HOME] !is Boolean ||
+            saved[APP_THEME_MODE] !is String ||
+            saved[ACCENT_MODE] !is String ||
+            saved[THEMED_ICONS_MODE] !is String ||
+            saved[SPOTLIGHT_SCRIM] !is Number ||
+            saved[DRAWER_SCRIM] !is Number
         ) {
             persist {
                 putBoolean(WALLPAPER_ENABLED, mutableWallpaperEnabled.value)
                 putFloat(WALLPAPER_DIM, mutableWallpaperDim.value)
                 putFloat(LABEL_SHADOW_STRENGTH, mutableLabelShadowStrength.value)
                 putBoolean(LOGO_ONLY_HOME, mutableLogoOnlyHome.value)
+                putString(APP_THEME_MODE, mutableAppThemeMode.value.prefValue)
+                putString(ACCENT_MODE, mutableAccentPreference.value.prefValue)
+                putString(THEMED_ICONS_MODE, mutableThemedIconsMode.value.prefValue)
+                putFloat(SPOTLIGHT_SCRIM, mutableSpotlightScrim.value)
+                putFloat(DRAWER_SCRIM, mutableDrawerScrim.value)
             }
         }
         stockDockSeeded = saved[DOCK_STOCK_SEEDED] as? Boolean ?: false
@@ -151,6 +199,11 @@ class SettingsRepository private constructor(context: Context) {
     val wallpaperDim: StateFlow<Float> = mutableWallpaperDim.asStateFlow()
     val labelShadowStrength: StateFlow<Float> = mutableLabelShadowStrength.asStateFlow()
     val logoOnlyHome: StateFlow<Boolean> = mutableLogoOnlyHome.asStateFlow()
+    val appThemeMode: StateFlow<SystemThemeMode> = mutableAppThemeMode.asStateFlow()
+    val accentPreference: StateFlow<AccentPreference> = mutableAccentPreference.asStateFlow()
+    val themedIconsMode: StateFlow<ThemedIconsPreference> = mutableThemedIconsMode.asStateFlow()
+    val spotlightScrim: StateFlow<Float> = mutableSpotlightScrim.asStateFlow()
+    val drawerScrim: StateFlow<Float> = mutableDrawerScrim.asStateFlow()
     val isStockDockSeeded: Boolean get() = stockDockSeeded
 
     @Synchronized
@@ -226,14 +279,72 @@ class SettingsRepository private constructor(context: Context) {
 
     @Synchronized
     fun setThemedIcons(enabled: Boolean) {
-        persist { putBoolean(THEMED_ICONS, enabled) }
-        mutableThemedIcons.value = enabled
+        setThemedIconsMode(if (enabled) ThemedIconsPreference.ON else ThemedIconsPreference.SYSTEM)
     }
 
     @Synchronized
     fun setWallpaperColors(enabled: Boolean) {
-        persist { putBoolean(WALLPAPER_COLORS, enabled) }
-        mutableWallpaperColors.value = enabled
+        setAccentPreference(if (enabled) AccentPreference.WALLPAPER else AccentPreference.SYSTEM)
+    }
+
+    @Synchronized
+    fun setAppThemeMode(mode: SystemThemeMode) {
+        persist { putString(APP_THEME_MODE, mode.prefValue) }
+        mutableAppThemeMode.value = mode
+    }
+
+    @Synchronized
+    fun setAccentPreference(pref: AccentPreference) {
+        persist {
+            putString(ACCENT_MODE, pref.prefValue)
+            putBoolean(WALLPAPER_COLORS, pref == AccentPreference.WALLPAPER)
+        }
+        mutableAccentPreference.value = pref
+        mutableWallpaperColors.value = pref == AccentPreference.WALLPAPER
+    }
+
+    @Synchronized
+    fun setThemedIconsMode(mode: ThemedIconsPreference) {
+        persist {
+            putString(THEMED_ICONS_MODE, mode.prefValue)
+            putBoolean(THEMED_ICONS, mode == ThemedIconsPreference.ON)
+        }
+        mutableThemedIconsMode.value = mode
+        mutableThemedIcons.value = mode == ThemedIconsPreference.ON
+    }
+
+    @Synchronized
+    fun setSpotlightScrim(value: Float) {
+        val next = if (value.isNaN() || value < 0f) {
+            AppearanceResolver.AUTO_SCRIM
+        } else {
+            value.coerceIn(AppearanceResolver.MIN_SCRIM, AppearanceResolver.MAX_SPOTLIGHT_SCRIM)
+        }
+        persist { putFloat(SPOTLIGHT_SCRIM, next) }
+        mutableSpotlightScrim.value = next
+    }
+
+    @Synchronized
+    fun setDrawerScrim(value: Float) {
+        val next = if (value.isNaN() || value < 0f) {
+            AppearanceResolver.AUTO_SCRIM
+        } else {
+            value.coerceIn(AppearanceResolver.MIN_SCRIM, AppearanceResolver.MAX_DRAWER_SCRIM)
+        }
+        persist { putFloat(DRAWER_SCRIM, next) }
+        mutableDrawerScrim.value = next
+    }
+
+    fun systemThemedIconsEnabled(): Boolean {
+        return try {
+            val cr = appContext.contentResolver
+            val secure = Settings.Secure.getString(cr, "themed_icons")?.toIntOrNull() == 1
+            val system = Settings.System.getInt(cr, "themed_icons", 0) == 1
+            secure || system
+        } catch (error: Exception) {
+            Log.w(TAG, "Could not read system themed icons setting", error)
+            false
+        }
     }
 
     @Synchronized
@@ -295,6 +406,11 @@ class SettingsRepository private constructor(context: Context) {
         private const val WALLPAPER_DIM = "wallpaper_dim"
         private const val LABEL_SHADOW_STRENGTH = "label_shadow_strength"
         private const val LOGO_ONLY_HOME = "logo_only_home"
+        private const val APP_THEME_MODE = "app_theme_mode"
+        private const val ACCENT_MODE = "accent_mode"
+        private const val THEMED_ICONS_MODE = "themed_icons_mode"
+        private const val SPOTLIGHT_SCRIM = "spotlight_scrim"
+        private const val DRAWER_SCRIM = "drawer_scrim"
         private const val DOCK_STOCK_SEEDED = "dock_stock_seeded_v1"
         private const val ROTATION_SEEDED = "rotation_seeded_v1"
         private const val SWIPE_UP_CLEARED = "swipe_up_cleared_v1"

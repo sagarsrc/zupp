@@ -6,6 +6,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -50,12 +52,19 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import com.zupp.gestures.R
 import com.zupp.gestures.core.model.ActionSpec
 import com.zupp.gestures.core.model.GestureId
+import com.zupp.gestures.data.AccentPreference
+import com.zupp.gestures.data.AppearanceResolver
+import com.zupp.gestures.data.SystemThemeMode
+import com.zupp.gestures.data.ThemedIconsPreference
 import com.zupp.gestures.ui.common.actionIcon
 import com.zupp.gestures.ui.common.displayTitle
 import com.zupp.gestures.ui.common.gestureIcon
@@ -67,6 +76,7 @@ import com.zupp.gestures.ui.components.ZuppBackground
 import com.zupp.gestures.ui.components.ZuppDivider
 import com.zupp.gestures.ui.components.ZuppTopBar
 import com.zupp.gestures.ui.theme.ZuppColors
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -79,17 +89,27 @@ fun SettingsScreen(
     onChangeHomeApp: () -> Unit,
     onOpenSystemSettings: () -> Unit,
     onOpenAppInfo: () -> Unit,
-    themedIcons: Boolean,
-    wallpaperColors: Boolean,
+    themedIcons: Boolean = false,
+    wallpaperColors: Boolean = false,
     notificationDots: Boolean,
     isNotificationAccessGranted: Boolean,
-    onThemedIconsChange: (Boolean) -> Unit,
+    onThemedIconsChange: (Boolean) -> Unit = {},
     logoOnlyHome: Boolean = false,
     onLogoOnlyHomeChange: (Boolean) -> Unit = {},
-    onWallpaperColorsChange: (Boolean) -> Unit,
+    onWallpaperColorsChange: (Boolean) -> Unit = {},
     onNotificationDotsChange: (Boolean) -> Unit,
     onOpenWallpaperPicker: () -> Unit,
     onOpenWallpaperBackdrop: () -> Unit = {},
+    appThemeMode: SystemThemeMode = SystemThemeMode.SYSTEM,
+    onAppThemeModeChange: (SystemThemeMode) -> Unit = {},
+    accentPreference: AccentPreference = AccentPreference.SYSTEM,
+    onAccentPreferenceChange: (AccentPreference) -> Unit = {},
+    themedIconsMode: ThemedIconsPreference = ThemedIconsPreference.SYSTEM,
+    onThemedIconsModeChange: (ThemedIconsPreference) -> Unit = {},
+    spotlightScrim: Float = AppearanceResolver.AUTO_SCRIM,
+    onSpotlightScrimChange: (Float) -> Unit = {},
+    drawerScrim: Float = AppearanceResolver.AUTO_SCRIM,
+    onDrawerScrimChange: (Float) -> Unit = {},
     onOpenNotificationAccess: () -> Unit,
     listState: LazyListState,
     onGestureClick: (GestureId) -> Unit,
@@ -250,18 +270,61 @@ fun SettingsScreen(
                                 onClick = onOpenWallpaperBackdrop,
                             )
                             ZuppDivider(Modifier.padding(horizontal = 16.dp))
-                            ToggleRow(
-                                title = "Wallpaper colours",
-                                checked = wallpaperColors,
-                                onCheckedChange = onWallpaperColorsChange,
-                                subtitle = "Tint accents from your wallpaper",
+                            ChoiceSelectorRow(
+                                title = "Theme",
+                                subtitle = null,
+                                options = listOf(
+                                    Triple("System", "Theme: System", appThemeMode == SystemThemeMode.SYSTEM),
+                                    Triple("Dark", "Theme: Dark", appThemeMode == SystemThemeMode.DARK),
+                                    Triple("Light", "Theme: Light", appThemeMode == SystemThemeMode.LIGHT),
+                                ),
+                                onSelect = { index ->
+                                    onAppThemeModeChange(
+                                        when (index) {
+                                            0 -> SystemThemeMode.SYSTEM
+                                            1 -> SystemThemeMode.DARK
+                                            else -> SystemThemeMode.LIGHT
+                                        }
+                                    )
+                                },
                             )
                             ZuppDivider(Modifier.padding(horizontal = 16.dp))
-                            ToggleRow(
+                            ChoiceSelectorRow(
+                                title = "Accent colour",
+                                subtitle = "System Material You, wallpaper accent, or Zupp classic",
+                                options = listOf(
+                                    Triple("System", "Accent: System", accentPreference == AccentPreference.SYSTEM),
+                                    Triple("Wallpaper", "Accent: Wallpaper", accentPreference == AccentPreference.WALLPAPER),
+                                    Triple("Zupp", "Accent: Zupp", accentPreference == AccentPreference.DEFAULT),
+                                ),
+                                onSelect = { index ->
+                                    onAccentPreferenceChange(
+                                        when (index) {
+                                            0 -> AccentPreference.SYSTEM
+                                            1 -> AccentPreference.WALLPAPER
+                                            else -> AccentPreference.DEFAULT
+                                        }
+                                    )
+                                },
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            ChoiceSelectorRow(
                                 title = "Themed icons",
-                                checked = themedIcons,
-                                onCheckedChange = onThemedIconsChange,
-                                subtitle = "Monochrome icons for apps that support them",
+                                subtitle = "Follow system icon theme unless set",
+                                options = listOf(
+                                    Triple("System", "Icons: System", themedIconsMode == ThemedIconsPreference.SYSTEM),
+                                    Triple("On", "Icons: On", themedIconsMode == ThemedIconsPreference.ON),
+                                    Triple("Off", "Icons: Off", themedIconsMode == ThemedIconsPreference.OFF),
+                                ),
+                                onSelect = { index ->
+                                    onThemedIconsModeChange(
+                                        when (index) {
+                                            0 -> ThemedIconsPreference.SYSTEM
+                                            1 -> ThemedIconsPreference.ON
+                                            else -> ThemedIconsPreference.OFF
+                                        }
+                                    )
+                                },
                             )
                             ZuppDivider(Modifier.padding(horizontal = 16.dp))
                             ToggleRow(
@@ -269,6 +332,26 @@ fun SettingsScreen(
                                 checked = logoOnlyHome,
                                 onCheckedChange = onLogoOnlyHomeChange,
                                 subtitle = "Hide text below icons and folders on Home",
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            ScrimOpacityRow(
+                                title = "Spotlight background opacity",
+                                value = spotlightScrim,
+                                fallback = 0.8f,
+                                range = AppearanceResolver.MIN_SCRIM..AppearanceResolver.MAX_SPOTLIGHT_SCRIM,
+                                autoChipDesc = "Spotlight Auto opacity",
+                                sliderDesc = "Spotlight opacity slider",
+                                onValueChange = onSpotlightScrimChange,
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            ScrimOpacityRow(
+                                title = "App drawer background opacity",
+                                value = drawerScrim,
+                                fallback = 0.95f,
+                                range = AppearanceResolver.MIN_SCRIM..AppearanceResolver.MAX_DRAWER_SCRIM,
+                                autoChipDesc = "Drawer Auto opacity",
+                                sliderDesc = "App drawer opacity slider",
+                                onValueChange = onDrawerScrimChange,
                             )
                             ZuppDivider(Modifier.padding(horizontal = 16.dp))
                             Column(
@@ -818,6 +901,131 @@ private fun NotificationAccessRow(
         )
         Spacer(Modifier.width(4.dp))
         Chevron()
+    }
+}
+
+@Composable
+private fun ChoiceSelectorRow(
+    title: String,
+    subtitle: String?,
+    options: List<Triple<String, String, Boolean>>,
+    onSelect: (Int) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            color = ZuppColors.Text,
+        )
+        if (subtitle != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = ZuppColors.Muted,
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            options.forEachIndexed { index, (label, contentDesc, selected) ->
+                SelectorChip(
+                    label = label,
+                    contentDesc = contentDesc,
+                    selected = selected,
+                    onClick = { onSelect(index) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SelectorChip(
+    label: String,
+    contentDesc: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val shape = RoundedCornerShape(50)
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(if (selected) ZuppColors.Accent else ZuppColors.PanelHi)
+            .border(1.dp, if (selected) ZuppColors.Accent else ZuppColors.Stroke, shape)
+            .clickable(onClick = onClick)
+            .semantics {
+                contentDescription = contentDesc
+                role = Role.Button
+            }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
+        contentAlignment = Alignment.Center,
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) ZuppColors.OnAccent else ZuppColors.Text,
+            maxLines = 1,
+        )
+    }
+}
+
+@Composable
+private fun ScrimOpacityRow(
+    title: String,
+    value: Float,
+    fallback: Float,
+    range: ClosedFloatingPointRange<Float>,
+    autoChipDesc: String,
+    sliderDesc: String,
+    onValueChange: (Float) -> Unit,
+) {
+    val isAuto = value < 0f
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 18.dp, vertical = 10.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium,
+                color = ZuppColors.Text,
+                modifier = Modifier.weight(1f),
+            )
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = if (isAuto) "Auto" else "${(value * 100).roundToInt()}%",
+                style = MaterialTheme.typography.labelLarge,
+                color = ZuppColors.Accent,
+            )
+            Spacer(Modifier.width(8.dp))
+            SelectorChip(
+                label = "Auto",
+                contentDesc = autoChipDesc,
+                selected = isAuto,
+                onClick = { onValueChange(AppearanceResolver.AUTO_SCRIM) },
+            )
+        }
+        Slider(
+            value = if (value >= 0f) value else fallback,
+            onValueChange = onValueChange,
+            valueRange = range,
+            modifier = Modifier
+                .fillMaxWidth()
+                .semantics { contentDescription = sliderDesc },
+        )
+        Text(
+            text = "Auto adapts to system and wallpaper; move slider to set explicitly",
+            style = MaterialTheme.typography.bodySmall,
+            color = ZuppColors.Muted,
+        )
     }
 }
 

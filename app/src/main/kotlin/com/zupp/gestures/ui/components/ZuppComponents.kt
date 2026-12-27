@@ -88,15 +88,23 @@ fun ZuppBackground(
             )
         )
     } else {
+        val light = !ZuppColors.darkSurfaces
+        val gradient = if (light) {
+            Brush.verticalGradient(
+                0f to Color(0xFFF7F6F2),
+                0.45f to Color(0xFFF7F6F2),
+                1f to Color(0xFFEDECE7),
+            )
+        } else {
+            Brush.verticalGradient(
+                0f to Color(0xFF10131B),
+                0.45f to ZuppColors.Ink,
+                1f to Color(0xFF06070A),
+            )
+        }
         Modifier
             .background(ZuppColors.Ink)
-            .background(
-                Brush.verticalGradient(
-                    0f to Color(0xFF10131B),
-                    0.45f to ZuppColors.Ink,
-                    1f to Color(0xFF06070A),
-                )
-            )
+            .background(gradient)
     }
     Box(
         modifier = modifier

@@ -89,7 +89,9 @@ import com.zupp.gestures.actions.PermissionChecker
 import com.zupp.gestures.core.model.ActionRequirement
 import com.zupp.gestures.core.model.ActionSpec
 import com.zupp.gestures.core.model.GestureId
+import com.zupp.gestures.data.AccentPreference
 import com.zupp.gestures.data.AppInfo
+import com.zupp.gestures.data.AppearanceResolver
 import com.zupp.gestures.data.ConfigBackup
 import com.zupp.gestures.data.AppRepository
 import com.zupp.gestures.data.AppSectionRepository
@@ -102,6 +104,8 @@ import com.zupp.gestures.data.AppUsageRepository
 import com.zupp.gestures.data.RecentAppsRepository
 import com.zupp.gestures.data.SettingsRepository
 import com.zupp.gestures.data.StockLayouts
+import com.zupp.gestures.data.SystemThemeMode
+import com.zupp.gestures.data.ThemedIconsPreference
 import com.zupp.gestures.data.ShortcutInfo
 import com.zupp.gestures.data.ShortcutRepository
 import com.zupp.gestures.data.WORKSPACE_CELLS
@@ -239,13 +243,19 @@ fun AppRoot(settings: SettingsRepository) {
     val dockPackages by settings.dockPackages.collectAsStateWithLifecycle()
     val dockVisible by settings.dockVisible.collectAsStateWithLifecycle()
     val hapticsEnabled by settings.hapticsEnabled.collectAsStateWithLifecycle()
-    val themedIcons by settings.themedIcons.collectAsStateWithLifecycle()
-    val wallpaperColors by settings.wallpaperColors.collectAsStateWithLifecycle()
+    val themedIconsMode by settings.themedIconsMode.collectAsStateWithLifecycle()
+    var systemThemedIcons by remember { mutableStateOf(settings.systemThemedIconsEnabled()) }
+    val themedIcons = AppearanceResolver.resolveThemedIconsEnabled(themedIconsMode, systemThemedIcons)
     val notificationDots by settings.notificationDots.collectAsStateWithLifecycle()
     val wallpaperEnabled by settings.wallpaperEnabled.collectAsStateWithLifecycle()
     val wallpaperDim by settings.wallpaperDim.collectAsStateWithLifecycle()
     val labelShadowStrength by settings.labelShadowStrength.collectAsStateWithLifecycle()
     val logoOnlyHome by settings.logoOnlyHome.collectAsStateWithLifecycle()
+    val appThemeMode by settings.appThemeMode.collectAsStateWithLifecycle()
+    val accentPreference by settings.accentPreference.collectAsStateWithLifecycle()
+    val spotlightScrimPref by settings.spotlightScrim.collectAsStateWithLifecycle()
+    val drawerScrimPref by settings.drawerScrim.collectAsStateWithLifecycle()
+    val darkUi = ZuppColors.darkSurfaces
 
     val workspaceRepository = remember(context) { WorkspaceRepository.get(context.applicationContext) }
     val workspace by workspaceRepository.state.collectAsStateWithLifecycle()
@@ -596,14 +606,19 @@ fun AppRoot(settings: SettingsRepository) {
     // Sole owner of the window wallpaper plumbing: only the Home screen lets the real Android
     // wallpaper show through (transparent window background + FLAG_SHOW_WALLPAPER); every other
     // screen — and wallpaper OFF — keeps an opaque black window so text stays crisp.
-    LaunchedEffect(wallpaperEnabled, screen) {
+    LaunchedEffect(wallpaperEnabled, screen, darkUi) {
         val win = activity?.window ?: return@LaunchedEffect
         if (wallpaperEnabled && screen == Screen.HOME) {
             win.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
             win.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
         } else {
             win.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
-            win.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+            val base = if (screen == Screen.HOME && !darkUi) {
+                android.graphics.Color.rgb(247, 246, 242)
+            } else {
+                android.graphics.Color.BLACK
+            }
+            win.setBackgroundDrawable(ColorDrawable(base))
         }
     }
     DisposableEffect(activity) {
@@ -618,6 +633,7 @@ fun AppRoot(settings: SettingsRepository) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 refreshPermissions()
+                systemThemedIcons = settings.systemThemedIconsEnabled()
                 // Re-scan when packages changed while we were in the background (e.g. after
                 // uninstalling an app via the system dialog). Comparing launchable keys keeps
                 // icon rendering off the common resume path.
@@ -962,14 +978,20 @@ fun AppRoot(settings: SettingsRepository) {
                     onChangeHomeApp = { changeHomeApp() },
                     onOpenSystemSettings = { PermissionChecker.openSystemSettings(context) },
                     onOpenAppInfo = { PermissionChecker.openAppInfo(context) },
-                    themedIcons = themedIcons,
-                    wallpaperColors = wallpaperColors,
                     notificationDots = notificationDots,
                     isNotificationAccessGranted = isNotificationAccessGranted,
-                    onThemedIconsChange = { settings.setThemedIcons(it) },
                     logoOnlyHome = logoOnlyHome,
                     onLogoOnlyHomeChange = { settings.setLogoOnlyHome(it) },
-                    onWallpaperColorsChange = { settings.setWallpaperColors(it) },
+                    appThemeMode = appThemeMode,
+                    onAppThemeModeChange = settings::setAppThemeMode,
+                    accentPreference = accentPreference,
+                    onAccentPreferenceChange = settings::setAccentPreference,
+                    themedIconsMode = themedIconsMode,
+                    onThemedIconsModeChange = settings::setThemedIconsMode,
+                    spotlightScrim = spotlightScrimPref,
+                    onSpotlightScrimChange = settings::setSpotlightScrim,
+                    drawerScrim = drawerScrimPref,
+                    onDrawerScrimChange = settings::setDrawerScrim,
                     onNotificationDotsChange = { settings.setNotificationDots(it) },
                     onOpenWallpaperPicker = { PermissionChecker.openWallpaperPicker(context) },
                     onOpenWallpaperBackdrop = { showWallpaperSheet = true },
@@ -1157,13 +1179,15 @@ fun AppRoot(settings: SettingsRepository) {
         }
 
         // Bottom-up App Drawer sheet: slides up from the bottom edge (and down on dismiss).
-        // Over wallpaper, >=94% black keeps dense A–Z labels crisp and hides Home icons/gear
-        // behind the sheet (no ghosting), painted once edge-to-edge including system bars.
-        val drawerScrim = if (wallpaperEnabled) {
-            Color.Black.copy(alpha = maxOf(0.94f, wallpaperDim))
-        } else {
-            Color.Black
-        }
+        // Adaptive scrim follows the active palette + Auto/user opacity; painted once
+        // edge-to-edge including system bars so AppDrawer stays transparent on top.
+        val drAlpha = AppearanceResolver.resolveDrawerScrimAlpha(
+            drawerScrimPref,
+            wallpaperEnabled,
+            wallpaperDim,
+            darkUi,
+        )
+        val drawerSheetBg = (if (darkUi) Color(0xFF07080B) else Color(0xFFF7F6F2)).copy(alpha = drAlpha)
         AnimatedVisibility(
             visible = drawerOpen && screen == Screen.HOME,
             enter = slideInVertically(
@@ -1181,7 +1205,7 @@ fun AppRoot(settings: SettingsRepository) {
                     .fillMaxSize()
                     // Paint scrim once edge-to-edge (before safeDrawingPadding) so system bars
                     // match and AppDrawer stays transparent on top.
-                    .background(drawerScrim)
+                    .background(drawerSheetBg)
                     .safeDrawingPadding()
                     // Lift the grid above the IME so drawer search results are never
                     // clipped by the keyboard.
@@ -1215,6 +1239,13 @@ fun AppRoot(settings: SettingsRepository) {
         }
 
         if (overlay == Overlay.SEARCH) {
+            val spotAlpha = AppearanceResolver.resolveSpotlightScrimAlpha(
+                spotlightScrimPref,
+                wallpaperEnabled,
+                wallpaperDim,
+                darkUi,
+            )
+            val spotScrimColor = (if (darkUi) Color(0xFF07080B) else Color(0xFFF7F6F2)).copy(alpha = spotAlpha)
             ZuppSearch(
                 apps = apps,
                 recents = recents,
@@ -1248,6 +1279,7 @@ fun AppRoot(settings: SettingsRepository) {
                         )
                     }.onFailure { notify("Settings page unavailable") }
                 },
+                scrimColor = spotScrimColor,
             )
         }
 
