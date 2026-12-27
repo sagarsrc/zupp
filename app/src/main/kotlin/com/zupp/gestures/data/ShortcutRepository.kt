@@ -48,8 +48,17 @@ class ShortcutRepository(context: Context) {
 
     fun appsWithShortcuts(): List<AppInfo> {
         // Multiple launcher activities can share the same package's shortcuts.
+        val repository = AppRepository(appContext)
+        // Prefer the shared L1/L2 icon cache (no drawable rendering); only fall back to a full
+        // load when some picker icons are not cached yet so picker rows never lose their icons.
+        val cached = repository.loadCachedApps(includeMonochrome = false)
+        val apps = if (cached.any { it.icon == null }) {
+            repository.loadApps(includeMonochrome = false)
+        } else {
+            cached
+        }
         val availability = mutableMapOf<String, Boolean>()
-        return AppRepository(appContext).loadApps().filter { app ->
+        return apps.filter { app ->
             availability.getOrPut(app.packageName) { loadShortcuts(app.packageName).isNotEmpty() }
         }
     }

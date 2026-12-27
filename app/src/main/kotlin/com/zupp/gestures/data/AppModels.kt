@@ -1,7 +1,9 @@
 package com.zupp.gestures.data
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.ImageBitmap
 
+@Immutable
 data class AppInfo(
     val packageName: String,
     val activityName: String,

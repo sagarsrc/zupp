@@ -95,6 +95,7 @@ import com.zupp.gestures.data.AppRepository
 import com.zupp.gestures.data.AppSectionRepository
 import com.zupp.gestures.data.HomeItem
 import com.zupp.gestures.data.HomePage
+import com.zupp.gestures.data.IconCacheIndex
 import com.zupp.gestures.data.NotificationBadges
 import com.zupp.gestures.data.QueryChoiceMemory
 import com.zupp.gestures.data.AppUsageRepository
@@ -125,6 +126,7 @@ import com.zupp.gestures.service.BankingApps
 import com.zupp.gestures.ui.theme.ZuppColors
 import com.zupp.gestures.widget.WidgetHostRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -183,6 +185,13 @@ private data class PendingWidget(
     val info: AppWidgetProviderInfo,
     val pageIndex: Int,
     val stage: WidgetStage,
+)
+
+/** Reload trigger queued through the single sequential app-list loader. */
+private data class ReloadRequest(
+    val full: Boolean = false,
+    val packageName: String? = null,
+    val removed: Boolean = false,
 )
 
 /**
@@ -293,7 +302,14 @@ fun AppRoot(settings: SettingsRepository) {
     // Immutable snapshot so every remember(apps) downstream sees list identity changes.
     var apps by remember { mutableStateOf<List<AppInfo>>(emptyList()) }
     var appsLoaded by remember { mutableStateOf(false) }
-    var appsReloadKey by remember { mutableStateOf(0) }
+    var initialFullLoadDone by remember { mutableStateOf(false) }
+    // All reload triggers go through one unbounded FIFO channel consumed sequentially below, so a
+    // new trigger never cancels an in-flight load and no package event can ever be dropped
+    // (unlike a dropping SharedFlow, which could lose an install/update broadcast on overflow).
+    val reloadRequests = remember { Channel<ReloadRequest>(Channel.UNLIMITED) }
+    val enqueueReload: (ReloadRequest) -> Unit = remember(reloadRequests) { { request ->
+        reloadRequests.trySend(request)
+    } }
 
     val appRepository = remember(context) { AppRepository(context.applicationContext) }
     val appActions = remember(context) { AppActions(context.applicationContext) }
@@ -607,10 +623,12 @@ fun AppRoot(settings: SettingsRepository) {
                 scope.launch {
                     val installed = withContext(Dispatchers.Default) { appRepository.installedKeys() }
                     val current = apps.map { it.key }.toSet()
-                    if (!appsLoaded || apps.isEmpty() ||
-                        (installed.isNotEmpty() && installed != current)
+                    // Never queue a competing reload while the initial load is still running.
+                    if (initialFullLoadDone &&
+                        (!appsLoaded || apps.isEmpty() ||
+                            (installed.isNotEmpty() && installed != current))
                     ) {
-                        appsReloadKey++
+                        enqueueReload(ReloadRequest(full = true))
                     }
                 }
             }
@@ -638,7 +656,29 @@ fun AppRoot(settings: SettingsRepository) {
         }
         val receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context?, intent: Intent?) {
-                appsReloadKey++
+                val action = intent?.action ?: return
+                val packageName = intent.data?.schemeSpecificPart?.takeIf { it.isNotBlank() }
+                when (action) {
+                    Intent.ACTION_PACKAGE_ADDED,
+                    Intent.ACTION_PACKAGE_CHANGED,
+                    Intent.ACTION_PACKAGE_REPLACED -> {
+                        enqueueReload(
+                            if (packageName == null) ReloadRequest(full = true)
+                            else ReloadRequest(packageName = packageName)
+                        )
+                    }
+                    Intent.ACTION_PACKAGE_REMOVED -> {
+                        // Upgrades emit REMOVED with EXTRA_REPLACING before ADDED/REPLACED; ignore
+                        // the transient removal and let the follow-up broadcast reload the package.
+                        val replacing = intent.getBooleanExtra(Intent.EXTRA_REPLACING, false)
+                        if (!replacing) {
+                            enqueueReload(
+                                if (packageName == null) ReloadRequest(full = true)
+                                else ReloadRequest(packageName = packageName, removed = true)
+                            )
+                        }
+                    }
+                }
             }
         }
         ContextCompat.registerReceiver(appContext, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
@@ -656,14 +696,101 @@ fun AppRoot(settings: SettingsRepository) {
         if (screen == Screen.SETTINGS || screen == Screen.ONBOARDING) refreshPermissions()
     }
 
-    // Load launchable apps; retried on resume if the first attempt failed or returned nothing.
-    LaunchedEffect(appsReloadKey) {
-        val loaded = withContext(Dispatchers.Default) {
-            runCatching { appRepository.loadApps() }.getOrDefault(emptyList())
+    // Load launchable apps through one non-cancelling queue: initial cold load, package
+    // broadcasts and resume repairs all run one-at-a-time, never cancelling each other.
+    val latestWorkspace by rememberUpdatedState(workspace)
+    val latestDockPackages by rememberUpdatedState(dockPackages)
+    val latestThemedIcons by rememberUpdatedState(themedIcons)
+
+    fun homePriorityPackages(): Set<String> {
+        val result = HashSet<String>()
+        latestWorkspace.pages.forEach { page ->
+            page.cells.forEach { cell ->
+                when (cell) {
+                    is HomeItem.App -> result.add(cell.ref.packageName)
+                    is HomeItem.Folder -> cell.apps.forEach { result.add(it.packageName) }
+                    else -> Unit
+                }
+            }
         }
-        if (loaded.isNotEmpty() || !appsLoaded) {
-            apps = loaded
-            appsLoaded = true
+        result.addAll(latestDockPackages)
+        return result
+    }
+
+    LaunchedEffect(Unit) {
+        var generation = 0
+
+        suspend fun handleReload(request: ReloadRequest) {
+            val pkg = request.packageName
+            // Single-package incremental update (install / update / component change / removal).
+            if (!request.full && pkg != null) {
+                if (request.removed) {
+                    withContext(Dispatchers.IO) { appRepository.invalidatePackage(pkg) }
+                    apps = apps.filterNot { it.packageName == pkg }
+                    return
+                }
+                val themed = latestThemedIcons
+                val pkgApps = withContext(Dispatchers.IO) {
+                    runCatching {
+                        appRepository.loadAppsForPackage(pkg, includeMonochrome = themed)
+                    }.getOrDefault(emptyList())
+                }
+                val others = apps.filterNot { it.packageName == pkg }
+                val merged = IconCacheIndex.mergePartial(others, pkgApps)
+                if (merged != apps) apps = merged
+                return
+            }
+
+            // Full pass: cold start cached frame -> Home/dock priority batch -> full list.
+            val currentGeneration = ++generation
+            val themed = latestThemedIcons
+            if (apps.isEmpty()) {
+                val priority = homePriorityPackages()
+                val cached = withContext(Dispatchers.IO) {
+                    runCatching {
+                        appRepository.loadCachedApps(includeMonochrome = themed, priorityPackages = priority)
+                    }.getOrDefault(emptyList())
+                }
+                if (cached.isNotEmpty() && currentGeneration == generation) {
+                    val merged = IconCacheIndex.mergePreserving(apps, cached)
+                    if (merged != apps) apps = merged
+                }
+            }
+            val priority = homePriorityPackages()
+            val loaded = withContext(Dispatchers.IO) {
+                runCatching {
+                    appRepository.loadApps(
+                        priorityPackages = priority,
+                        includeMonochrome = themed,
+                        onPriorityBatch = { batch ->
+                            scope.launch(Dispatchers.Main.immediate) {
+                                if (currentGeneration == generation) {
+                                    val merged = IconCacheIndex.mergePartial(apps, batch)
+                                    if (merged != apps) apps = merged
+                                }
+                            }
+                        },
+                    )
+                }.getOrDefault(emptyList())
+            }
+            if (loaded.isNotEmpty()) {
+                val merged = IconCacheIndex.mergePreserving(apps, loaded)
+                if (merged != apps) apps = merged
+                appsLoaded = true
+            } else if (!appsLoaded) {
+                appsLoaded = true
+            }
+            initialFullLoadDone = true
+        }
+
+        enqueueReload(ReloadRequest(full = true))
+        for (request in reloadRequests) handleReload(request)
+    }
+
+    // Turning themed icons on fills the monochrome layers, reusing the cached icon bitmaps.
+    LaunchedEffect(themedIcons) {
+        if (themedIcons && initialFullLoadDone) {
+            enqueueReload(ReloadRequest(full = true))
         }
     }
 
@@ -718,9 +845,8 @@ fun AppRoot(settings: SettingsRepository) {
         onDispose { activity?.onHomePress = null }
     }
 
-    val dockApps = remember(dockPackages, apps, appsLoaded) {
-        if (!appsLoaded) emptyList()
-        else dockPackages.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }
+    val dockApps = remember(dockPackages, apps) {
+        dockPackages.mapNotNull { pkg -> apps.firstOrNull { it.packageName == pkg } }
     }
     val appsByKey = remember(apps) { apps.associateBy { it.key } }
     val recents = remember(recentKeys, appsByKey) { recentKeys.mapNotNull { appsByKey[it] } }
