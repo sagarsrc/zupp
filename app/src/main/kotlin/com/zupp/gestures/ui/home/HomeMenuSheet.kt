@@ -44,6 +44,7 @@ fun HomeMenuSheet(
     onAddWidget: () -> Unit,
     onAddApps: () -> Unit,
     onEditHome: () -> Unit,
+    onWallpaperBackdrop: () -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     ModalBottomSheet(
@@ -108,6 +109,15 @@ fun HomeMenuSheet(
                 onClick = {
                     onDismiss()
                     onWallpaper()
+                },
+            )
+            HomeMenuRow(
+                icon = Icons.Rounded.Wallpaper,
+                title = "Wallpaper backdrop",
+                subtitle = "Dimness and icon label contrast",
+                onClick = {
+                    onDismiss()
+                    onWallpaperBackdrop()
                 },
             )
             HomeMenuRow(

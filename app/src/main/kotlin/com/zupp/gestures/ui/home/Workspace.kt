@@ -62,6 +62,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -73,6 +74,7 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -85,6 +87,7 @@ import com.zupp.gestures.core.model.GestureId
 import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.data.HomeItem
 import com.zupp.gestures.data.HomePage
+import com.zupp.gestures.data.WallpaperBackdrop
 import com.zupp.gestures.data.WORKSPACE_CELLS
 import com.zupp.gestures.data.WORKSPACE_COLS
 import com.zupp.gestures.data.WORKSPACE_ROWS
@@ -131,6 +134,8 @@ fun Workspace(
     onWorkspaceChange: (List<HomePage>) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
     onRemoveWidget: (HomeItem.Widget) -> Unit,
+    wallpaperEnabled: Boolean = false,
+    labelShadowStrength: Float = 0.8f,
     modifier: Modifier = Modifier,
 ) {
     val dragState = remember { mutableStateOf<DragState?>(null) }
@@ -313,6 +318,8 @@ fun Workspace(
                                         onPaneDragEnd = onPaneDragEnd,
                                         onOpenFolder = onOpenFolder,
                                         onRemoveWidget = onRemoveWidget,
+                                        wallpaperEnabled = wallpaperEnabled,
+                                        labelShadowStrength = labelShadowStrength,
                                         onDragStart = { pos ->
                                             dragState.value = DragState(item, page.id, index, pos)
                                         },
@@ -386,7 +393,13 @@ fun Workspace(
                             shadowElevation = 16f
                         },
                 ) {
-                    DragPreview(item = drag.item, appsByKey = appsByKey, themedIcons = themedIcons)
+                    DragPreview(
+                        item = drag.item,
+                        appsByKey = appsByKey,
+                        themedIcons = themedIcons,
+                        wallpaperEnabled = wallpaperEnabled,
+                        labelShadowStrength = labelShadowStrength,
+                    )
                 }
             }
         }
@@ -414,6 +427,8 @@ private fun WorkspaceCell(
     onPaneDragEnd: (Float, Float) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
     onRemoveWidget: (HomeItem.Widget) -> Unit,
+    wallpaperEnabled: Boolean = false,
+    labelShadowStrength: Float = 0.8f,
     onDragStart: (Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
@@ -469,7 +484,11 @@ private fun WorkspaceCell(
                     )
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = labelStyleWithShadow(
+                            MaterialTheme.typography.labelMedium,
+                            wallpaperEnabled,
+                            labelShadowStrength,
+                        ),
                         color = ZuppColors.Text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -518,7 +537,11 @@ private fun WorkspaceCell(
                     FolderPreview(folder = item, appsByKey = appsByKey, themedIcons = themedIcons)
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = labelStyleWithShadow(
+                            MaterialTheme.typography.labelMedium,
+                            wallpaperEnabled,
+                            labelShadowStrength,
+                        ),
                         color = ZuppColors.Text,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -695,6 +718,8 @@ private fun DragPreview(
     item: HomeItem,
     appsByKey: Map<String, AppInfo>,
     themedIcons: Boolean,
+    wallpaperEnabled: Boolean = false,
+    labelShadowStrength: Float = 0.8f,
 ) {
     when (item) {
         is HomeItem.App -> {
@@ -712,7 +737,11 @@ private fun DragPreview(
                 )
                 Text(
                     text = label,
-                    style = MaterialTheme.typography.labelMedium,
+                    style = labelStyleWithShadow(
+                        MaterialTheme.typography.labelMedium,
+                        wallpaperEnabled,
+                        labelShadowStrength,
+                    ),
                     color = ZuppColors.Text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -734,7 +763,11 @@ private fun DragPreview(
                 )
                 Text(
                     text = item.name.ifBlank { "Folder" },
-                    style = MaterialTheme.typography.labelMedium,
+                    style = labelStyleWithShadow(
+                        MaterialTheme.typography.labelMedium,
+                        wallpaperEnabled,
+                        labelShadowStrength,
+                    ),
                     color = ZuppColors.Text,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -746,11 +779,33 @@ private fun DragPreview(
         is HomeItem.Widget -> {
             Text(
                 text = "Widget",
-                style = MaterialTheme.typography.labelMedium,
+                style = labelStyleWithShadow(
+                    MaterialTheme.typography.labelMedium,
+                    wallpaperEnabled,
+                    labelShadowStrength,
+                ),
                 color = ZuppColors.Text,
             )
         }
     }
+}
+
+/** Subtle drop shadow on app/folder labels so they read over a bright wallpaper. */
+@Composable
+private fun labelStyleWithShadow(
+    base: TextStyle,
+    wallpaperEnabled: Boolean,
+    strength: Float,
+): TextStyle = if (wallpaperEnabled) {
+    base.copy(
+        shadow = Shadow(
+            color = Color.Black.copy(alpha = WallpaperBackdrop.shadowAlpha(strength)),
+            offset = Offset(0f, 2f),
+            blurRadius = 10f,
+        ),
+    )
+} else {
+    base
 }
 
 @Composable

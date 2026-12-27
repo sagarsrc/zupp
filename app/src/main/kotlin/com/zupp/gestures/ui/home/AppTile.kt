@@ -17,7 +17,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.text.font.FontWeight
@@ -41,11 +44,13 @@ fun AppTile(
     tileSize: Dp = 56.dp,
     themedIcons: Boolean = false,
     showBadge: Boolean = false,
+    labelShadowAlpha: Float = 0f,
 ) {
     val label = app.label.trim().ifEmpty { app.packageName.ifBlank { app.activityName } }
     DockTile(
         label = label,
         tileSize = tileSize,
+        labelShadowAlpha = labelShadowAlpha,
         modifier = modifier.iconSwipeTarget(
             onTap,
             onSwipe,
@@ -127,6 +132,7 @@ internal fun DockTile(
     label: String,
     tileSize: Dp,
     modifier: Modifier,
+    labelShadowAlpha: Float = 0f,
     icon: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
     Column(
@@ -139,7 +145,17 @@ internal fun DockTile(
         }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = if (labelShadowAlpha > 0f) {
+                MaterialTheme.typography.labelMedium.copy(
+                    shadow = Shadow(
+                        color = Color.Black.copy(alpha = labelShadowAlpha.coerceIn(0f, 1f)),
+                        offset = Offset(0f, 2f),
+                        blurRadius = 10f,
+                    ),
+                )
+            } else {
+                MaterialTheme.typography.labelMedium
+            },
             color = ZuppColors.Text,
             textAlign = TextAlign.Center,
             maxLines = 1,

@@ -65,7 +65,10 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
@@ -76,6 +79,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -89,6 +93,7 @@ import com.zupp.gestures.core.model.GestureId
 import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.data.HomeItem
 import com.zupp.gestures.data.HomePage
+import com.zupp.gestures.data.WallpaperBackdrop
 import com.zupp.gestures.ui.common.displayTitle
 import com.zupp.gestures.ui.components.ZuppBackground
 import com.zupp.gestures.ui.theme.ZuppColors
@@ -150,8 +155,16 @@ fun HomeScreen(
     onFolderSwipe: () -> Unit,
     onHomeGesture: (GestureId) -> Unit,
     onOpenSettings: () -> Unit,
+    wallpaperEnabled: Boolean = false,
+    wallpaperDim: Float = 0.4f,
+    labelShadowStrength: Float = 0.8f,
     modifier: Modifier = Modifier,
 ) {
+    val homeLabelShadowAlpha = if (wallpaperEnabled) {
+        WallpaperBackdrop.shadowAlpha(labelShadowStrength)
+    } else {
+        0f
+    }
     val currentGesture by rememberUpdatedState(onHomeGesture)
     val currentSettings by rememberUpdatedState(onOpenSettings)
     val currentLongPressEmpty by rememberUpdatedState(onLongPressEmpty)
@@ -207,7 +220,8 @@ fun HomeScreen(
             onGesture = gestureDispatch,
             onGroupsSwipeDown = { groupsSearchRequest++ },
         ),
-        solidBlack = true,
+        solidBlack = !wallpaperEnabled,
+        wallpaperScrim = if (wallpaperEnabled) WallpaperBackdrop.coerceDim(wallpaperDim) else null,
     ) {
         // Keep the touch surface edge-to-edge. Only interactive controls intercept input.
         AndroidView(
@@ -452,6 +466,8 @@ fun HomeScreen(
                                             onWorkspaceChange = onWorkspaceChange,
                                             onOpenFolder = onOpenFolder,
                                             onRemoveWidget = onRemoveWidget,
+                                            wallpaperEnabled = wallpaperEnabled,
+                                            labelShadowStrength = labelShadowStrength,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                 }
@@ -525,13 +541,21 @@ fun HomeScreen(
                                 onAddPane = onAddPane,
                                 onRemovePane = onRemovePane,
                                 draggingState = motionState,
+                                labelShadowAlpha = homeLabelShadowAlpha,
                             )
                         }
                     }
 
                     Spacer(Modifier.height(4.dp))
                     if (state.dockVisible) {
-                        HomeDock(state, onOpenApp, onEditDock, onIconSwipe, onLongPress = onEnterHomeEdit)
+                        HomeDock(
+                            state,
+                            onOpenApp,
+                            onEditDock,
+                            onIconSwipe,
+                            onLongPress = onEnterHomeEdit,
+                            labelShadowAlpha = homeLabelShadowAlpha,
+                        )
                     } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
                             Row(
@@ -555,7 +579,10 @@ fun HomeScreen(
                             Spacer(Modifier.height(8.dp))
                             Text(
                                 text = "Dock hidden · turn it on in Settings",
-                                style = MaterialTheme.typography.labelMedium,
+                                style = labelStyleWithShadow(
+                                    MaterialTheme.typography.labelMedium,
+                                    homeLabelShadowAlpha,
+                                ),
                                 color = ZuppColors.Muted,
                             )
                         }
@@ -596,6 +623,7 @@ private fun PaneIndicator(
     onAddPane: () -> Unit,
     onRemovePane: (Int) -> Unit,
     draggingState: State<Boolean>,
+    labelShadowAlpha: Float = 0f,
 ) {
     val dragging = draggingState.value
     var editMode by remember { mutableStateOf(false) }
@@ -651,7 +679,7 @@ private fun PaneIndicator(
             }
             Text(
                 text = if (editMode) "Done" else "Edit",
-                style = MaterialTheme.typography.labelMedium,
+                style = labelStyleWithShadow(MaterialTheme.typography.labelMedium, labelShadowAlpha),
                 color = ZuppColors.Muted,
                 modifier = Modifier
                     .align(Alignment.CenterEnd)
@@ -816,6 +844,7 @@ private fun HomeDock(
     onEditDock: () -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
     onLongPress: () -> Unit = {},
+    labelShadowAlpha: Float = 0f,
 ) {
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -837,6 +866,7 @@ private fun HomeDock(
                         tileSize = tileSize,
                         themedIcons = state.themedIcons,
                         showBadge = state.showBadges && (state.badges[app.packageName] ?: 0) > 0,
+                        labelShadowAlpha = labelShadowAlpha,
                     )
                 }
             }
@@ -846,6 +876,7 @@ private fun HomeDock(
                         label = if (state.dockApps.isEmpty()) "Pin apps" else "Add",
                         tileSize = tileSize,
                         onClick = onEditDock,
+                        labelShadowAlpha = labelShadowAlpha,
                     )
                 }
             }
@@ -859,6 +890,7 @@ private fun DockAddTile(
     label: String,
     tileSize: Dp,
     onClick: () -> Unit,
+    labelShadowAlpha: Float = 0f,
 ) {
     Column(
         modifier = Modifier
@@ -896,10 +928,24 @@ private fun DockAddTile(
         }
         Text(
             text = label,
-            style = MaterialTheme.typography.labelMedium,
+            style = labelStyleWithShadow(MaterialTheme.typography.labelMedium, labelShadowAlpha),
             color = ZuppColors.Muted,
             maxLines = 1,
             textAlign = TextAlign.Center,
         )
     }
 }
+
+/** Subtle drop shadow on labels so they read over a bright wallpaper. */
+private fun labelStyleWithShadow(base: TextStyle, shadowAlpha: Float): TextStyle =
+    if (shadowAlpha > 0f) {
+        base.copy(
+            shadow = Shadow(
+                color = Color.Black.copy(alpha = shadowAlpha.coerceIn(0f, 1f)),
+                offset = Offset(0f, 2f),
+                blurRadius = 10f,
+            ),
+        )
+    } else {
+        base
+    }

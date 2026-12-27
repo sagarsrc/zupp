@@ -201,6 +201,7 @@ fun AppDrawer(
     onOpenSettings: () -> Unit,
     onUninstallApp: (AppInfo) -> Unit = {},
     onClose: (() -> Unit)? = null,
+    backgroundColor: Color = Color.Black,
     onPaneDrag: (Float) -> Unit = {},
     onPaneDragEnd: (Float, Float) -> Unit = { _, _ -> },
     modifier: Modifier = Modifier,
@@ -350,7 +351,7 @@ fun AppDrawer(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(backgroundColor)
             .onGloballyPositioned { coord -> coordsRef[0] = coord }
             // Forward live horizontal drags to the pane strip; vertical drags bail so the
             // A–Z grid scrolls normally.

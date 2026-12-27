@@ -58,8 +58,20 @@ fun ZuppBackground(
     modifier: Modifier = Modifier,
     wallpaper: Boolean = false,
     solidBlack: Boolean = false,
+    wallpaperScrim: Float? = null,
     content: @Composable BoxScope.() -> Unit,
 ) {
+    if (wallpaperScrim != null) {
+        // Window behind is transparent, showing the real Android wallpaper. Only a translucent
+        // black scrim is drawn here so the wallpaper stays visible.
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = wallpaperScrim.coerceIn(0f, 1f))),
+            content = content,
+        )
+        return
+    }
     if (solidBlack) {
         Box(
             modifier = modifier.fillMaxSize().background(Color.Black),

@@ -22,10 +22,12 @@ fun FolderTile(
     label: String = "Apps",
     hapticsEnabled: Boolean = true,
     tileSize: Dp = 56.dp,
+    labelShadowAlpha: Float = 0f,
 ) {
     DockTile(
         label = label,
         tileSize = tileSize,
+        labelShadowAlpha = labelShadowAlpha,
         modifier = modifier.iconSwipeTarget(
             onTap = onTap,
             onSwipe = { onSwipe() },

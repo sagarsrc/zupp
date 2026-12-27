@@ -20,6 +20,9 @@ class SettingsRepository private constructor(context: Context) {
     private val mutableThemedIcons: MutableStateFlow<Boolean>
     private val mutableWallpaperColors: MutableStateFlow<Boolean>
     private val mutableNotificationDots: MutableStateFlow<Boolean>
+    private val mutableWallpaperEnabled: MutableStateFlow<Boolean>
+    private val mutableWallpaperDim: MutableStateFlow<Float>
+    private val mutableLabelShadowStrength: MutableStateFlow<Float>
     private val stockDockSeeded: Boolean
 
     init {
@@ -109,6 +112,13 @@ class SettingsRepository private constructor(context: Context) {
         mutableThemedIcons = MutableStateFlow(saved[THEMED_ICONS] as? Boolean ?: false)
         mutableWallpaperColors = MutableStateFlow(saved[WALLPAPER_COLORS] as? Boolean ?: false)
         mutableNotificationDots = MutableStateFlow(saved[NOTIFICATION_DOTS] as? Boolean ?: true)
+        mutableWallpaperEnabled = MutableStateFlow(saved[WALLPAPER_ENABLED] as? Boolean ?: false)
+        mutableWallpaperDim = MutableStateFlow(
+            (saved[WALLPAPER_DIM] as? Number)?.toFloat()?.let { WallpaperBackdrop.coerceDim(it) } ?: 0.4f,
+        )
+        mutableLabelShadowStrength = MutableStateFlow(
+            (saved[LABEL_SHADOW_STRENGTH] as? Number)?.toFloat()?.let { WallpaperBackdrop.shadowAlpha(it) } ?: 0.8f,
+        )
         stockDockSeeded = saved[DOCK_STOCK_SEEDED] as? Boolean ?: false
     }
 
@@ -120,6 +130,9 @@ class SettingsRepository private constructor(context: Context) {
     val themedIcons: StateFlow<Boolean> = mutableThemedIcons.asStateFlow()
     val wallpaperColors: StateFlow<Boolean> = mutableWallpaperColors.asStateFlow()
     val notificationDots: StateFlow<Boolean> = mutableNotificationDots.asStateFlow()
+    val wallpaperEnabled: StateFlow<Boolean> = mutableWallpaperEnabled.asStateFlow()
+    val wallpaperDim: StateFlow<Float> = mutableWallpaperDim.asStateFlow()
+    val labelShadowStrength: StateFlow<Float> = mutableLabelShadowStrength.asStateFlow()
     val isStockDockSeeded: Boolean get() = stockDockSeeded
 
     @Synchronized
@@ -211,6 +224,26 @@ class SettingsRepository private constructor(context: Context) {
         mutableNotificationDots.value = enabled
     }
 
+    @Synchronized
+    fun setWallpaperEnabled(enabled: Boolean) {
+        persist { putBoolean(WALLPAPER_ENABLED, enabled) }
+        mutableWallpaperEnabled.value = enabled
+    }
+
+    @Synchronized
+    fun setWallpaperDim(value: Float) {
+        val coerced = WallpaperBackdrop.coerceDim(value)
+        persist { putFloat(WALLPAPER_DIM, coerced) }
+        mutableWallpaperDim.value = coerced
+    }
+
+    @Synchronized
+    fun setLabelShadowStrength(value: Float) {
+        val coerced = WallpaperBackdrop.shadowAlpha(value)
+        persist { putFloat(LABEL_SHADOW_STRENGTH, coerced) }
+        mutableLabelShadowStrength.value = coerced
+    }
+
     private fun key(gesture: GestureId) = "binding_${gesture.name}"
 
     private fun persist(change: SharedPreferences.Editor.() -> Unit) {
@@ -234,6 +267,9 @@ class SettingsRepository private constructor(context: Context) {
         private const val THEMED_ICONS = "themed_icons"
         private const val WALLPAPER_COLORS = "wallpaper_colors"
         private const val NOTIFICATION_DOTS = "notification_dots"
+        private const val WALLPAPER_ENABLED = "wallpaper_enabled"
+        private const val WALLPAPER_DIM = "wallpaper_dim"
+        private const val LABEL_SHADOW_STRENGTH = "label_shadow_strength"
         private const val DOCK_STOCK_SEEDED = "dock_stock_seeded_v1"
         private const val ROTATION_SEEDED = "rotation_seeded_v1"
         private const val SWIPE_UP_CLEARED = "swipe_up_cleared_v1"

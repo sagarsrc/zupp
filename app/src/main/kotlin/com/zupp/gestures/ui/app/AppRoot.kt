@@ -7,9 +7,11 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.drawable.ColorDrawable
 import android.net.Uri
 import android.provider.Settings
 import android.view.HapticFeedbackConstants
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -116,6 +118,7 @@ import com.zupp.gestures.ui.onboarding.OnboardingScreen
 import com.zupp.gestures.ui.search.ZuppSearch
 import com.zupp.gestures.ui.settings.GestureDetailScreen
 import com.zupp.gestures.ui.settings.SettingsScreen
+import com.zupp.gestures.ui.settings.WallpaperSheet
 import com.zupp.gestures.ui.settings.pickers.DockEditorSheet
 import com.zupp.gestures.ui.testpad.GesturePracticeScreen
 import com.zupp.gestures.service.BankingApps
@@ -184,7 +187,9 @@ private data class PendingWidget(
 
 /**
  * Root of the Zupp launcher: owns navigation, overlays, permission status, the app list,
- * the home workspace, gesture feedback, and routes every gesture to its bound action.
+ * the home workspace, gesture feedback, routes every gesture to its bound action, and owns
+ * the window wallpaper plumbing (FLAG_SHOW_WALLPAPER + transparent background on Home only)
+ * for the opt-in Wallpaper backdrop.
  */
 @Composable
 fun AppRoot(settings: SettingsRepository) {
@@ -228,6 +233,9 @@ fun AppRoot(settings: SettingsRepository) {
     val themedIcons by settings.themedIcons.collectAsStateWithLifecycle()
     val wallpaperColors by settings.wallpaperColors.collectAsStateWithLifecycle()
     val notificationDots by settings.notificationDots.collectAsStateWithLifecycle()
+    val wallpaperEnabled by settings.wallpaperEnabled.collectAsStateWithLifecycle()
+    val wallpaperDim by settings.wallpaperDim.collectAsStateWithLifecycle()
+    val labelShadowStrength by settings.labelShadowStrength.collectAsStateWithLifecycle()
 
     val workspaceRepository = remember(context) { WorkspaceRepository.get(context.applicationContext) }
     val workspace by workspaceRepository.state.collectAsStateWithLifecycle()
@@ -255,6 +263,7 @@ fun AppRoot(settings: SettingsRepository) {
     // App Drawer is a bottom-up overlay (never a horizontal pane).
     var drawerOpen by rememberSaveable { mutableStateOf(false) }
     var showDockEditor by rememberSaveable { mutableStateOf(false) }
+    var showWallpaperSheet by rememberSaveable { mutableStateOf(false) }
     // Pane index, left to right: 0 = Groups, 1..pages.size = home panes (1 = Home).
     // A launcher always opens on the central Home pane.
     var pane by remember { mutableStateOf(1) }
@@ -309,6 +318,7 @@ fun AppRoot(settings: SettingsRepository) {
         drawerOpen = false
         detailGestureName = null
         showDockEditor = false
+        showWallpaperSheet = false
         openFolder = null
         practiceFrom = Screen.HOME
         pane = 1
@@ -566,6 +576,25 @@ fun AppRoot(settings: SettingsRepository) {
         return ok
     }
 
+    // Sole owner of the window wallpaper plumbing: only the Home screen lets the real Android
+    // wallpaper show through (transparent window background + FLAG_SHOW_WALLPAPER); every other
+    // screen — and wallpaper OFF — keeps an opaque black window so text stays crisp.
+    LaunchedEffect(wallpaperEnabled, screen) {
+        val win = activity?.window ?: return@LaunchedEffect
+        if (wallpaperEnabled && screen == Screen.HOME) {
+            win.addFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            win.setBackgroundDrawable(ColorDrawable(android.graphics.Color.TRANSPARENT))
+        } else {
+            win.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+            win.setBackgroundDrawable(ColorDrawable(android.graphics.Color.BLACK))
+        }
+    }
+    DisposableEffect(activity) {
+        onDispose {
+            activity?.window?.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
+        }
+    }
+
     // Refresh platform permission status whenever we come back to the foreground.
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner, context) {
@@ -657,6 +686,7 @@ fun AppRoot(settings: SettingsRepository) {
         when {
             screen == Screen.ONBOARDING -> Unit // never skip first-run setup from a Home press
             screen == Screen.PRACTICE && practiceFrom == Screen.ONBOARDING -> screen = Screen.ONBOARDING
+            showWallpaperSheet -> showWallpaperSheet = false
             drawerOpen -> {
                 // Clear menus too: a context menu/folder sheet can float above the drawer.
                 drawerOpen = false
@@ -813,6 +843,7 @@ fun AppRoot(settings: SettingsRepository) {
                     onWallpaperColorsChange = { settings.setWallpaperColors(it) },
                     onNotificationDotsChange = { settings.setNotificationDots(it) },
                     onOpenWallpaperPicker = { PermissionChecker.openWallpaperPicker(context) },
+                    onOpenWallpaperBackdrop = { showWallpaperSheet = true },
                     onOpenNotificationAccess = {
                         PermissionChecker.openNotificationListenerSettings(context)
                     },
@@ -935,6 +966,9 @@ fun AppRoot(settings: SettingsRepository) {
                         drawerOpen = false
                         screen = Screen.SETTINGS
                     },
+                    wallpaperEnabled = wallpaperEnabled,
+                    wallpaperDim = wallpaperDim,
+                    labelShadowStrength = labelShadowStrength,
                 )
             }
         }
@@ -992,6 +1026,13 @@ fun AppRoot(settings: SettingsRepository) {
         }
 
         // Bottom-up App Drawer sheet: slides up from the bottom edge (and down on dismiss).
+        // Over wallpaper, >=94% black keeps dense A–Z labels crisp and hides Home icons/gear
+        // behind the sheet (no ghosting), painted once edge-to-edge including system bars.
+        val drawerScrim = if (wallpaperEnabled) {
+            Color.Black.copy(alpha = maxOf(0.94f, wallpaperDim))
+        } else {
+            Color.Black
+        }
         AnimatedVisibility(
             visible = drawerOpen && screen == Screen.HOME,
             enter = slideInVertically(
@@ -1007,7 +1048,9 @@ fun AppRoot(settings: SettingsRepository) {
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(Color.Black)
+                    // Paint scrim once edge-to-edge (before safeDrawingPadding) so system bars
+                    // match and AppDrawer stays transparent on top.
+                    .background(drawerScrim)
                     .safeDrawingPadding()
                     // Lift the grid above the IME so drawer search results are never
                     // clipped by the keyboard.
@@ -1035,6 +1078,7 @@ fun AppRoot(settings: SettingsRepository) {
                     },
                     onUninstallApp = { app -> uninstallApp(app) },
                     onClose = { drawerOpen = false },
+                    backgroundColor = Color.Transparent,
                 )
             }
         }
@@ -1088,6 +1132,18 @@ fun AppRoot(settings: SettingsRepository) {
             )
         }
 
+        if (showWallpaperSheet) {
+            WallpaperSheet(
+                wallpaperEnabled = wallpaperEnabled,
+                wallpaperDim = wallpaperDim,
+                labelShadowStrength = labelShadowStrength,
+                onWallpaperEnabledChange = settings::setWallpaperEnabled,
+                onWallpaperDimChange = settings::setWallpaperDim,
+                onLabelShadowStrengthChange = settings::setLabelShadowStrength,
+                onDismiss = { showWallpaperSheet = false },
+            )
+        }
+
         if (showHomeMenu) {
             val menuPage = (pane - 1).coerceIn(0, (workspace.pages.size - 1).coerceAtLeast(0))
             HomeMenuSheet(
@@ -1106,6 +1162,7 @@ fun AppRoot(settings: SettingsRepository) {
                 onAddWidget = { widgetPickerPage = menuPage },
                 onAddApps = { appPickerPage = menuPage },
                 onEditHome = { homeEditMode = true },
+                onWallpaperBackdrop = { showWallpaperSheet = true },
             )
         }
 

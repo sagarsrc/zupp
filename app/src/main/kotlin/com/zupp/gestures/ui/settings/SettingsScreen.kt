@@ -87,6 +87,7 @@ fun SettingsScreen(
     onWallpaperColorsChange: (Boolean) -> Unit,
     onNotificationDotsChange: (Boolean) -> Unit,
     onOpenWallpaperPicker: () -> Unit,
+    onOpenWallpaperBackdrop: () -> Unit = {},
     onOpenNotificationAccess: () -> Unit,
     listState: LazyListState,
     onGestureClick: (GestureId) -> Unit,
@@ -238,6 +239,13 @@ fun SettingsScreen(
                                 subtitle = "Change wallpaper, colours and icons",
                                 icon = Icons.Rounded.Wallpaper,
                                 onClick = onOpenWallpaperPicker,
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            SystemRow(
+                                title = "Wallpaper backdrop",
+                                subtitle = "Dimness and icon label contrast",
+                                icon = Icons.Rounded.Wallpaper,
+                                onClick = onOpenWallpaperBackdrop,
                             )
                             ZuppDivider(Modifier.padding(horizontal = 16.dp))
                             ToggleRow(
