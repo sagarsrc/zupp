@@ -158,6 +158,8 @@ fun HomeScreen(
     wallpaperEnabled: Boolean = false,
     wallpaperDim: Float = 0.4f,
     labelShadowStrength: Float = 0.8f,
+    logoOnlyHome: Boolean = false,
+    onLogoOnlyHomeChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val homeLabelShadowAlpha = if (wallpaperEnabled) {
@@ -468,6 +470,7 @@ fun HomeScreen(
                                             onRemoveWidget = onRemoveWidget,
                                             wallpaperEnabled = wallpaperEnabled,
                                             labelShadowStrength = labelShadowStrength,
+                                            logoOnlyHome = logoOnlyHome,
                                             modifier = Modifier.fillMaxSize(),
                                         )
                                 }
@@ -495,6 +498,19 @@ fun HomeScreen(
                                                     .background(ZuppColors.PanelHi)
                                                     .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
                                                     .clickable(onClick = onOpenHomeMenu)
+                                                    .padding(horizontal = 11.dp, vertical = 6.dp),
+                                            )
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = if (logoOnlyHome) "Show labels" else "Hide labels",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = ZuppColors.Text,
+                                                maxLines = 1,
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(50))
+                                                    .background(ZuppColors.PanelHi)
+                                                    .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
+                                                    .clickable { onLogoOnlyHomeChange(!logoOnlyHome) }
                                                     .padding(horizontal = 11.dp, vertical = 6.dp),
                                             )
                                             Spacer(Modifier.width(6.dp))
@@ -555,6 +571,7 @@ fun HomeScreen(
                             onIconSwipe,
                             onLongPress = onEnterHomeEdit,
                             labelShadowAlpha = homeLabelShadowAlpha,
+                            showLabel = !logoOnlyHome,
                         )
                     } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -845,6 +862,7 @@ private fun HomeDock(
     onIconSwipe: (GestureId, AppInfo) -> Unit,
     onLongPress: () -> Unit = {},
     labelShadowAlpha: Float = 0f,
+    showLabel: Boolean = true,
 ) {
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
@@ -867,6 +885,7 @@ private fun HomeDock(
                         themedIcons = state.themedIcons,
                         showBadge = state.showBadges && (state.badges[app.packageName] ?: 0) > 0,
                         labelShadowAlpha = labelShadowAlpha,
+                        showLabel = showLabel,
                     )
                 }
             }

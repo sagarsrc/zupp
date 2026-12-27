@@ -74,6 +74,8 @@ import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -136,6 +138,7 @@ fun Workspace(
     onRemoveWidget: (HomeItem.Widget) -> Unit,
     wallpaperEnabled: Boolean = false,
     labelShadowStrength: Float = 0.8f,
+    logoOnlyHome: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val dragState = remember { mutableStateOf<DragState?>(null) }
@@ -320,6 +323,7 @@ fun Workspace(
                                         onRemoveWidget = onRemoveWidget,
                                         wallpaperEnabled = wallpaperEnabled,
                                         labelShadowStrength = labelShadowStrength,
+                                        logoOnlyHome = logoOnlyHome,
                                         onDragStart = { pos ->
                                             dragState.value = DragState(item, page.id, index, pos)
                                         },
@@ -399,6 +403,7 @@ fun Workspace(
                         themedIcons = themedIcons,
                         wallpaperEnabled = wallpaperEnabled,
                         labelShadowStrength = labelShadowStrength,
+                        logoOnlyHome = logoOnlyHome,
                     )
                 }
             }
@@ -429,6 +434,7 @@ private fun WorkspaceCell(
     onRemoveWidget: (HomeItem.Widget) -> Unit,
     wallpaperEnabled: Boolean = false,
     labelShadowStrength: Float = 0.8f,
+    logoOnlyHome: Boolean = false,
     onDragStart: (Offset) -> Unit,
     onDragMove: (Offset) -> Unit,
     onDragEnd: () -> Unit,
@@ -471,7 +477,14 @@ private fun WorkspaceCell(
                             onDragEnd = onDragEnd,
                             onDragCancel = onDragCancel,
                         )
-                        .padding(horizontal = 2.dp),
+                        .padding(horizontal = 2.dp)
+                        .then(
+                            if (logoOnlyHome) {
+                                Modifier.semantics { contentDescription = label }
+                            } else {
+                                Modifier
+                            },
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
@@ -482,19 +495,21 @@ private fun WorkspaceCell(
                         badge = badge,
                         showBadge = showBadges,
                     )
-                    Text(
-                        text = label,
-                        style = labelStyleWithShadow(
-                            MaterialTheme.typography.labelMedium,
-                            wallpaperEnabled,
-                            labelShadowStrength,
-                        ),
-                        color = ZuppColors.Text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (!logoOnlyHome) {
+                        Text(
+                            text = label,
+                            style = labelStyleWithShadow(
+                                MaterialTheme.typography.labelMedium,
+                                wallpaperEnabled,
+                                labelShadowStrength,
+                            ),
+                            color = ZuppColors.Text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
                 if (editMode) {
                     RemoveBadge(
@@ -530,24 +545,33 @@ private fun WorkspaceCell(
                             onDragEnd = onDragEnd,
                             onDragCancel = onDragCancel,
                         )
-                        .padding(horizontal = 2.dp),
+                        .padding(horizontal = 2.dp)
+                        .then(
+                            if (logoOnlyHome) {
+                                Modifier.semantics { contentDescription = label }
+                            } else {
+                                Modifier
+                            },
+                        ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     FolderPreview(folder = item, appsByKey = appsByKey, themedIcons = themedIcons)
-                    Text(
-                        text = label,
-                        style = labelStyleWithShadow(
-                            MaterialTheme.typography.labelMedium,
-                            wallpaperEnabled,
-                            labelShadowStrength,
-                        ),
-                        color = ZuppColors.Text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                    if (!logoOnlyHome) {
+                        Text(
+                            text = label,
+                            style = labelStyleWithShadow(
+                                MaterialTheme.typography.labelMedium,
+                                wallpaperEnabled,
+                                labelShadowStrength,
+                            ),
+                            color = ZuppColors.Text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
                 }
                 if (editMode) {
                     RemoveBadge(
@@ -720,6 +744,7 @@ private fun DragPreview(
     themedIcons: Boolean,
     wallpaperEnabled: Boolean = false,
     labelShadowStrength: Float = 0.8f,
+    logoOnlyHome: Boolean = false,
 ) {
     when (item) {
         is HomeItem.App -> {
@@ -735,19 +760,21 @@ private fun DragPreview(
                     themedIcons = themedIcons,
                     size = 58.dp,
                 )
-                Text(
-                    text = label,
-                    style = labelStyleWithShadow(
-                        MaterialTheme.typography.labelMedium,
-                        wallpaperEnabled,
-                        labelShadowStrength,
-                    ),
-                    color = ZuppColors.Text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.width(72.dp),
-                )
+                if (!logoOnlyHome) {
+                    Text(
+                        text = label,
+                        style = labelStyleWithShadow(
+                            MaterialTheme.typography.labelMedium,
+                            wallpaperEnabled,
+                            labelShadowStrength,
+                        ),
+                        color = ZuppColors.Text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(72.dp),
+                    )
+                }
             }
         }
         is HomeItem.Folder -> {
@@ -761,19 +788,21 @@ private fun DragPreview(
                     themedIcons = themedIcons,
                     size = 58.dp,
                 )
-                Text(
-                    text = item.name.ifBlank { "Folder" },
-                    style = labelStyleWithShadow(
-                        MaterialTheme.typography.labelMedium,
-                        wallpaperEnabled,
-                        labelShadowStrength,
-                    ),
-                    color = ZuppColors.Text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.width(72.dp),
-                )
+                if (!logoOnlyHome) {
+                    Text(
+                        text = item.name.ifBlank { "Folder" },
+                        style = labelStyleWithShadow(
+                            MaterialTheme.typography.labelMedium,
+                            wallpaperEnabled,
+                            labelShadowStrength,
+                        ),
+                        color = ZuppColors.Text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.width(72.dp),
+                    )
+                }
             }
         }
         is HomeItem.Widget -> {

@@ -84,6 +84,8 @@ fun SettingsScreen(
     notificationDots: Boolean,
     isNotificationAccessGranted: Boolean,
     onThemedIconsChange: (Boolean) -> Unit,
+    logoOnlyHome: Boolean = false,
+    onLogoOnlyHomeChange: (Boolean) -> Unit = {},
     onWallpaperColorsChange: (Boolean) -> Unit,
     onNotificationDotsChange: (Boolean) -> Unit,
     onOpenWallpaperPicker: () -> Unit,
@@ -260,6 +262,13 @@ fun SettingsScreen(
                                 checked = themedIcons,
                                 onCheckedChange = onThemedIconsChange,
                                 subtitle = "Monochrome icons for apps that support them",
+                            )
+                            ZuppDivider(Modifier.padding(horizontal = 16.dp))
+                            ToggleRow(
+                                title = "Logo-only Home icons",
+                                checked = logoOnlyHome,
+                                onCheckedChange = onLogoOnlyHomeChange,
+                                subtitle = "Hide text below icons and folders on Home",
                             )
                             ZuppDivider(Modifier.padding(horizontal = 16.dp))
                             Column(

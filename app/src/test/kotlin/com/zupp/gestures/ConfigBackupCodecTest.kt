@@ -26,6 +26,25 @@ class ConfigBackupCodecTest {
     }
 
     @Test
+    fun roundTripsAppearanceAndLogoOnlyHomeSettings() {
+        val entries = mapOf(
+            "wallpaper_enabled" to BackupValue.Bool(true),
+            "wallpaper_dim" to BackupValue.FloatValue(0.4f),
+            "label_shadow_strength" to BackupValue.FloatValue(0.83f),
+            "logo_only_home" to BackupValue.Bool(true),
+        )
+        val json = ConfigBackupCodec.encode(entries, nowMs = 1_700_000_000_000L)
+        val decoded = ConfigBackupCodec.decode(json)
+        assertEquals(entries.keys, decoded?.keys)
+        assertEquals(BackupValue.Bool(true), decoded?.get("wallpaper_enabled"))
+        assertEquals(BackupValue.Bool(true), decoded?.get("logo_only_home"))
+        val dim = (decoded?.get("wallpaper_dim") as? BackupValue.FloatValue)?.value
+        val shadow = (decoded?.get("label_shadow_strength") as? BackupValue.FloatValue)?.value
+        assertEquals(0.4f, dim ?: -1f, 0.0001f)
+        assertEquals(0.83f, shadow ?: -1f, 0.0001f)
+    }
+
+    @Test
     fun preservesWorkspacePayloadVerbatim() {
         val workspace = BackupValue.Str(
             "{\"pages\":[{\"id\":\"page-0\",\"cells\":[null,null,null,null]}]}",

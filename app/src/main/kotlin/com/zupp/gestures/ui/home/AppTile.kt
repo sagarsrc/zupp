@@ -23,6 +23,8 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -45,12 +47,14 @@ fun AppTile(
     themedIcons: Boolean = false,
     showBadge: Boolean = false,
     labelShadowAlpha: Float = 0f,
+    showLabel: Boolean = true,
 ) {
     val label = app.label.trim().ifEmpty { app.packageName.ifBlank { app.activityName } }
     DockTile(
         label = label,
         tileSize = tileSize,
         labelShadowAlpha = labelShadowAlpha,
+        showLabel = showLabel,
         modifier = modifier.iconSwipeTarget(
             onTap,
             onSwipe,
@@ -133,6 +137,7 @@ internal fun DockTile(
     tileSize: Dp,
     modifier: Modifier,
     labelShadowAlpha: Float = 0f,
+    showLabel: Boolean = true,
     icon: @Composable androidx.compose.foundation.layout.BoxScope.() -> Unit,
 ) {
     Column(
@@ -140,26 +145,39 @@ internal fun DockTile(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Box(Modifier.size(tileSize).clip(RoundedCornerShape(18.dp))) {
+        Box(
+            modifier = Modifier
+                .size(tileSize)
+                .clip(RoundedCornerShape(18.dp))
+                .then(
+                    if (!showLabel) {
+                        Modifier.semantics { contentDescription = label }
+                    } else {
+                        Modifier
+                    },
+                ),
+        ) {
             icon()
         }
-        Text(
-            text = label,
-            style = if (labelShadowAlpha > 0f) {
-                MaterialTheme.typography.labelMedium.copy(
-                    shadow = Shadow(
-                        color = Color.Black.copy(alpha = labelShadowAlpha.coerceIn(0f, 1f)),
-                        offset = Offset(0f, 2f),
-                        blurRadius = 10f,
-                    ),
-                )
-            } else {
-                MaterialTheme.typography.labelMedium
-            },
-            color = ZuppColors.Text,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        if (showLabel) {
+            Text(
+                text = label,
+                style = if (labelShadowAlpha > 0f) {
+                    MaterialTheme.typography.labelMedium.copy(
+                        shadow = Shadow(
+                            color = Color.Black.copy(alpha = labelShadowAlpha.coerceIn(0f, 1f)),
+                            offset = Offset(0f, 2f),
+                            blurRadius = 10f,
+                        ),
+                    )
+                } else {
+                    MaterialTheme.typography.labelMedium
+                },
+                color = ZuppColors.Text,
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
     }
 }

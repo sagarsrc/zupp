@@ -23,6 +23,7 @@ class SettingsRepository private constructor(context: Context) {
     private val mutableWallpaperEnabled: MutableStateFlow<Boolean>
     private val mutableWallpaperDim: MutableStateFlow<Float>
     private val mutableLabelShadowStrength: MutableStateFlow<Float>
+    private val mutableLogoOnlyHome: MutableStateFlow<Boolean>
     private val stockDockSeeded: Boolean
 
     init {
@@ -119,6 +120,22 @@ class SettingsRepository private constructor(context: Context) {
         mutableLabelShadowStrength = MutableStateFlow(
             (saved[LABEL_SHADOW_STRENGTH] as? Number)?.toFloat()?.let { WallpaperBackdrop.shadowAlpha(it) } ?: 0.8f,
         )
+        mutableLogoOnlyHome = MutableStateFlow(saved[LOGO_ONLY_HOME] as? Boolean ?: false)
+        // Persist appearance defaults on first load so ConfigBackup exports explicit values
+        // for every key (including sliders/toggles the user has not touched yet).
+        if (
+            saved[WALLPAPER_ENABLED] !is Boolean ||
+            saved[WALLPAPER_DIM] !is Number ||
+            saved[LABEL_SHADOW_STRENGTH] !is Number ||
+            saved[LOGO_ONLY_HOME] !is Boolean
+        ) {
+            persist {
+                putBoolean(WALLPAPER_ENABLED, mutableWallpaperEnabled.value)
+                putFloat(WALLPAPER_DIM, mutableWallpaperDim.value)
+                putFloat(LABEL_SHADOW_STRENGTH, mutableLabelShadowStrength.value)
+                putBoolean(LOGO_ONLY_HOME, mutableLogoOnlyHome.value)
+            }
+        }
         stockDockSeeded = saved[DOCK_STOCK_SEEDED] as? Boolean ?: false
     }
 
@@ -133,6 +150,7 @@ class SettingsRepository private constructor(context: Context) {
     val wallpaperEnabled: StateFlow<Boolean> = mutableWallpaperEnabled.asStateFlow()
     val wallpaperDim: StateFlow<Float> = mutableWallpaperDim.asStateFlow()
     val labelShadowStrength: StateFlow<Float> = mutableLabelShadowStrength.asStateFlow()
+    val logoOnlyHome: StateFlow<Boolean> = mutableLogoOnlyHome.asStateFlow()
     val isStockDockSeeded: Boolean get() = stockDockSeeded
 
     @Synchronized
@@ -244,6 +262,12 @@ class SettingsRepository private constructor(context: Context) {
         mutableLabelShadowStrength.value = coerced
     }
 
+    @Synchronized
+    fun setLogoOnlyHome(enabled: Boolean) {
+        persist { putBoolean(LOGO_ONLY_HOME, enabled) }
+        mutableLogoOnlyHome.value = enabled
+    }
+
     private fun key(gesture: GestureId) = "binding_${gesture.name}"
 
     private fun persist(change: SharedPreferences.Editor.() -> Unit) {
@@ -270,6 +294,7 @@ class SettingsRepository private constructor(context: Context) {
         private const val WALLPAPER_ENABLED = "wallpaper_enabled"
         private const val WALLPAPER_DIM = "wallpaper_dim"
         private const val LABEL_SHADOW_STRENGTH = "label_shadow_strength"
+        private const val LOGO_ONLY_HOME = "logo_only_home"
         private const val DOCK_STOCK_SEEDED = "dock_stock_seeded_v1"
         private const val ROTATION_SEEDED = "rotation_seeded_v1"
         private const val SWIPE_UP_CLEARED = "swipe_up_cleared_v1"

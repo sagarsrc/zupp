@@ -84,8 +84,42 @@ curl -sI http://<mac-tailscale-ip>:8099/zupp-<version>.apk   # verify 200 OK
 
 ## Releasing (as sagarsrc)
 
+### Save device config snapshot on EVERY release (required)
+
+Before `git commit` / tagging every release, save the current on-device Zupp configuration into
+this repo under **`configs/`** and include it in the signed release commit (so every release tag
+contains its exact matching config snapshot, recoverable via `git checkout v<version> -- configs/`):
+
+- `configs/latest.json` — canonical latest full config snapshot (overwritten each release).
+- `configs/archive/zupp-<versionName>.json` — versioned archive copy per release.
+
+How to save it (run on the release build installed on the connected Pixel 10 over Wi-Fi adb):
+
+```bash
+./scripts/save-config.sh                 # auto-picks Wi-Fi adb serial
+./scripts/save-config.sh --serial <serial>  # explicit adb serial (never commit serial/IP)
+```
+
+The script drives the official `Settings → Backup & restore → Save configuration` export
+(`ConfigBackup.exportTo`) via UI automation — exports the **entire `zupp_prefs`** (gesture bindings,
+workspace pages/folders, dock, groups/sections, wallpaper/logo/icon appearance toggles & sliders,
+app usage, recents, query memory — all types incl. `Float` are supported by `ConfigBackupCodec`).
+It writes `configs/latest.json` + `configs/archive/zupp-<versionName>.json`, removes only its own
+temporary export from phone Downloads, and refuses files containing IPv4 addresses or serials.
+Review with `git diff configs/` and `git add configs/` **before** `git commit` and `git tag`.
+
+To restore a saved repo snapshot onto a device: push it to `/sdcard/Download/` (`adb push
+configs/latest.json /sdcard/Download/zupp-restore.json`) and in Zupp go to Settings → Backup &
+restore → Import configuration → Import → pick that file (Zupp restarts and reloads everything).
+
+Note: repo `sagarsrc/zupp` is **public** — config snapshots contain installed app package lists
+and Spotlight `query_choice_memory_v1` entries (never put secrets in them).
+
+### Release commands
+
 ```bash
 cp app/build/outputs/apk/release/app-release.apk /tmp/zupp-<version>.apk
+./scripts/save-config.sh                 # updates configs/latest.json + configs/archive/
 git add -A && git commit -m "... (v<version>)"
 git tag -s -a v<version> -m "Zupp v<version>: ..."
 git push origin main v<version>

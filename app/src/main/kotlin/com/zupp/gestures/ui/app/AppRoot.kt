@@ -245,6 +245,7 @@ fun AppRoot(settings: SettingsRepository) {
     val wallpaperEnabled by settings.wallpaperEnabled.collectAsStateWithLifecycle()
     val wallpaperDim by settings.wallpaperDim.collectAsStateWithLifecycle()
     val labelShadowStrength by settings.labelShadowStrength.collectAsStateWithLifecycle()
+    val logoOnlyHome by settings.logoOnlyHome.collectAsStateWithLifecycle()
 
     val workspaceRepository = remember(context) { WorkspaceRepository.get(context.applicationContext) }
     val workspace by workspaceRepository.state.collectAsStateWithLifecycle()
@@ -966,6 +967,8 @@ fun AppRoot(settings: SettingsRepository) {
                     notificationDots = notificationDots,
                     isNotificationAccessGranted = isNotificationAccessGranted,
                     onThemedIconsChange = { settings.setThemedIcons(it) },
+                    logoOnlyHome = logoOnlyHome,
+                    onLogoOnlyHomeChange = { settings.setLogoOnlyHome(it) },
                     onWallpaperColorsChange = { settings.setWallpaperColors(it) },
                     onNotificationDotsChange = { settings.setNotificationDots(it) },
                     onOpenWallpaperPicker = { PermissionChecker.openWallpaperPicker(context) },
@@ -1095,6 +1098,8 @@ fun AppRoot(settings: SettingsRepository) {
                     wallpaperEnabled = wallpaperEnabled,
                     wallpaperDim = wallpaperDim,
                     labelShadowStrength = labelShadowStrength,
+                    logoOnlyHome = logoOnlyHome,
+                    onLogoOnlyHomeChange = { settings.setLogoOnlyHome(it) },
                 )
             }
         }
