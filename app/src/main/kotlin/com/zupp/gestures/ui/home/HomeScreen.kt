@@ -627,7 +627,7 @@ private fun PaneIndicator(
     val glassBg = if (ZuppColors.darkSurfaces) {
         Color.Black.copy(alpha = 0.30f)
     } else {
-        Color.White.copy(alpha = 0.66f)
+        Color.White.copy(alpha = 0.58f)
     }
     Box(
         modifier = Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 16.dp),
@@ -844,7 +844,7 @@ private fun HomeDock(
         val dockBg = if (ZuppColors.darkSurfaces) {
             Color.Black.copy(alpha = 0.32f)
         } else {
-            Color.White.copy(alpha = 0.66f)
+            Color.White.copy(alpha = 0.58f)
         }
         Row(
             modifier = Modifier

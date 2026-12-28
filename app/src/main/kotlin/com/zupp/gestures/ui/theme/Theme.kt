@@ -101,7 +101,7 @@ private fun resolvePalette(
     val onAccent: Color
     when (accentPreference) {
         AccentPreference.DEFAULT -> {
-            accent = if (dark) ZuppColors.DefaultAccent else Color(0xFF3B5A00)
+            accent = if (dark) ZuppColors.DefaultAccent else Color(0xFF3A5E00)
             onAccent = if (dark) ClassicOnAccent else Color.White
         }
         AccentPreference.WALLPAPER, AccentPreference.SYSTEM -> {
@@ -125,14 +125,14 @@ private fun resolvePalette(
         )
     } else {
         ZuppPalette(
-            ink = Color(0xFFF6F5F1),
-            inkSoft = Color(0xFFFCFBF8),
-            panel = Color(0xFFFFFFFF),
-            panelHi = Color(0xFFEFEEE8),
-            stroke = Color(0x14000000),
-            strokeStrong = Color(0x2E000000),
-            text = Color(0xFF15171C),
-            muted = Color(0xFF5D6472),
+            ink = Color(0xFFE9E6DE),
+            inkSoft = Color(0xFFF1EEE7),
+            panel = Color(0xFFFDFCF9),
+            panelHi = Color(0xFFE3DFD5),
+            stroke = Color(0x1F000000),
+            strokeStrong = Color(0x36000000),
+            text = Color(0xFF13151A),
+            muted = Color(0xFF525A67),
             accent = accent,
             onAccent = onAccent,
             scrim = Color(0x99000000),

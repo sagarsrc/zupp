@@ -629,7 +629,7 @@ fun AppRoot(settings: SettingsRepository) {
         } else {
             win.clearFlags(WindowManager.LayoutParams.FLAG_SHOW_WALLPAPER)
             val base = if (screen == Screen.HOME && !darkUi) {
-                android.graphics.Color.rgb(247, 246, 242)
+                android.graphics.Color.rgb(233, 230, 222)
             } else {
                 android.graphics.Color.BLACK
             }
@@ -1237,7 +1237,7 @@ fun AppRoot(settings: SettingsRepository) {
             wallpaperDim,
             darkUi,
         )
-        val drawerSheetBg = (if (darkUi) Color(0xFF07080B) else Color(0xFFF7F6F2)).copy(alpha = drAlpha)
+        val drawerSheetBg = (if (darkUi) Color(0xFF07080B) else Color(0xFFE9E6DE)).copy(alpha = drAlpha)
         drawerTransition.AnimatedVisibility(
             visible = { it },
             enter = slideInVertically(
@@ -1318,7 +1318,7 @@ fun AppRoot(settings: SettingsRepository) {
                 wallpaperDim,
                 darkUi,
             )
-            val spotScrimColor = (if (darkUi) Color(0xFF07080B) else Color(0xFFF7F6F2)).copy(alpha = spotAlpha)
+            val spotScrimColor = (if (darkUi) Color(0xFF07080B) else Color(0xFFE9E6DE)).copy(alpha = spotAlpha)
             ZuppSearch(
                 apps = apps,
                 recents = recents,

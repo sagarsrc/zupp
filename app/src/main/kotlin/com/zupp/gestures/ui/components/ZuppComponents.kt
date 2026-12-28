@@ -72,19 +72,21 @@ fun ZuppBackground(
         // scrim (deep black on dark, frosted cream on light) plus soft top/bottom veils so status
         // bar chrome and the dock stay legible while the wallpaper remains visible in the middle.
         val light = !ZuppColors.darkSurfaces
-        val base = if (light) Color(0xFFF6F5F1) else Color(0xFF05060A)
+        val base = if (light) Color(0xFFEFECE4) else Color(0xFF05060A)
         val raw = wallpaperScrim.coerceIn(0f, 1f)
-        val alpha = if (light) (0.42f + raw * 0.5f).coerceIn(0f, 0.94f) else raw
+        // Light mode keeps more of the wallpaper's own colour instead of veiling it white;
+        // only the top/bottom bands get extra tint so header text and dock stay legible.
+        val alpha = if (light) (0.24f + raw * 0.42f).coerceIn(0f, 0.90f) else raw
         Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(base.copy(alpha = alpha))
                 .background(
                     Brush.verticalGradient(
-                        0f to base.copy(alpha = if (light) 0.28f else 0.42f),
-                        0.22f to Color.Transparent,
-                        0.72f to Color.Transparent,
-                        1f to base.copy(alpha = if (light) 0.34f else 0.5f),
+                        0f to base.copy(alpha = if (light) 0.34f else 0.42f),
+                        0.24f to Color.Transparent,
+                        0.74f to Color.Transparent,
+                        1f to base.copy(alpha = if (light) 0.40f else 0.5f),
                     )
                 ),
             content = content,
@@ -110,9 +112,9 @@ fun ZuppBackground(
         val light = !ZuppColors.darkSurfaces
         val gradient = if (light) {
             Brush.verticalGradient(
-                0f to Color(0xFFF7F6F2),
-                0.45f to Color(0xFFF7F6F2),
-                1f to Color(0xFFEDECE7),
+                0f to Color(0xFFEFECE4),
+                0.45f to Color(0xFFE9E6DE),
+                1f to Color(0xFFE0DCD2),
             )
         } else {
             Brush.verticalGradient(
@@ -131,7 +133,7 @@ fun ZuppBackground(
             .then(base)
             .background(
                 Brush.radialGradient(
-                    colors = listOf(ZuppColors.Accent.copy(alpha = if (wallpaper) 0.06f else 0.10f), Color.Transparent),
+                    colors = listOf(ZuppColors.Accent.copy(alpha = if (wallpaper) 0.05f else if (ZuppColors.darkSurfaces) 0.10f else 0.06f), Color.Transparent),
                     radius = 900f,
                 )
             ),
@@ -160,16 +162,16 @@ fun GlassCard(
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .then(
                 if (ZuppColors.darkSurfaces) Modifier
-                else Modifier.shadow(3.dp, shape, clip = false)
+                else Modifier.shadow(5.dp, shape, clip = false)
             )
             .clip(shape)
             .background(
                 Brush.verticalGradient(
-                    listOf(
-                        ZuppColors.Panel,
-                        ZuppColors.Panel,
-                        ZuppColors.PanelHi,
-                    )
+                    if (ZuppColors.darkSurfaces) {
+                        listOf(ZuppColors.Panel, ZuppColors.Panel, ZuppColors.PanelHi)
+                    } else {
+                        listOf(ZuppColors.Panel, ZuppColors.Panel, ZuppColors.Panel)
+                    }
                 )
             )
             .border(BorderStroke(1.dp, ZuppColors.Stroke), shape)
@@ -459,7 +461,7 @@ fun GlassIconButton(
     background: Color = if (ZuppColors.darkSurfaces) {
         Color.White.copy(alpha = 0.09f)
     } else {
-        Color.White.copy(alpha = 0.74f)
+        Color.White.copy(alpha = 0.66f)
     },
 ) {
     val interaction = remember { MutableInteractionSource() }

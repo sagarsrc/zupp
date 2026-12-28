@@ -14,3 +14,8 @@ Uncommitted visual pass on the launcher surfaces (no gesture/action/state logic 
 - **Spotlight search**: stronger section headers, opaque search pill, tighter top-hit card and suggestion rhythm.
 - Verified with `:app:testDebugUnitTest :app:lintDebug :app:assembleRelease` (all pass); release APK installed over v1.0.35 on Pixel 10 without data loss. No version bump or commit made.
 - The verified workspace-folder worktree slice (checkpoint 15 / branch `ux/workspace-folder-tdd`) was left untouched and is still pending integration.
+
+Follow-up (v1.0.37): light theme was too white-washed over wallpapers. Light palette now uses a
+warmer stone canvas (`#E9E6DE` ink, `#FDFCF9` panels, `#E3DFD5` secondary), softer wallpaper veil
+(0.24 + dim×0.42 instead of 0.42 + dim×0.5) with tinted top/bottom bands, stronger card shadows
+and darker muted text for contrast. Drawer/Spotlight/window scrims use the same warm canvas colour.
