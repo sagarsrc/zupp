@@ -409,10 +409,11 @@ private fun SearchSectionHeader(title: String, showDivider: Boolean = false) {
     Column(Modifier.fillMaxWidth()) {
         Text(
             text = title,
-            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 18.dp, bottom = 10.dp),
-            color = ZuppColors.Muted,
-            fontSize = 17.sp,
+            modifier = Modifier.padding(start = 24.dp, end = 24.dp, top = 16.dp, bottom = 8.dp),
+            color = ZuppColors.Text,
+            fontSize = 15.sp,
             fontWeight = FontWeight.SemiBold,
+            letterSpacing = (-0.1).sp,
         )
         if (showDivider) {
             Box(
@@ -438,7 +439,7 @@ private fun TopHitCard(
     onOpenShortcut: (ShortcutInfo) -> Unit,
 ) {
     val visibleShortcuts = shortcuts.take(3)
-    val shape = RoundedCornerShape(28.dp)
+    val shape = RoundedCornerShape(24.dp)
     Row(
         modifier = Modifier
             .padding(horizontal = 20.dp)
@@ -446,7 +447,7 @@ private fun TopHitCard(
             .clip(shape)
             .background(ZuppColors.Panel.copy(alpha = 0.94f))
             .border(1.dp, ZuppColors.Stroke, shape)
-            .padding(horizontal = 10.dp, vertical = 16.dp),
+            .padding(horizontal = 10.dp, vertical = 14.dp),
         verticalAlignment = Alignment.Top,
     ) {
         TopHitAppSlot(
@@ -604,7 +605,7 @@ private fun SuggestedAppsRow(
     onOpenApp: (AppInfo) -> Unit,
 ) {
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp),
         verticalAlignment = Alignment.Top,
     ) {
         repeat(4) { index ->
@@ -622,8 +623,8 @@ private fun SuggestedAppsRow(
                 ) {
                     SearchAppIcon(
                         app = app,
-                        size = 56.dp,
-                        corner = 14.dp,
+                        size = 58.dp,
+                        corner = 15.dp,
                         themedIcons = themedIcons,
                         showBadge = showBadges && (badges[app.packageName] ?: 0) > 0,
                     )
@@ -980,13 +981,13 @@ private fun SearchPill(
     Row(
         modifier = Modifier
             .padding(horizontal = 20.dp)
-            .padding(top = 4.dp, bottom = 12.dp)
+            .padding(top = 6.dp, bottom = 12.dp)
             .fillMaxWidth()
-            .height(56.dp)
+            .height(54.dp)
             .clip(pillShape)
-            .background(ZuppColors.PanelHi)
+            .background(ZuppColors.Panel)
             .border(1.dp, ZuppColors.Stroke, pillShape)
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -1006,7 +1007,7 @@ private fun SearchPill(
             singleLine = true,
             textStyle = MaterialTheme.typography.titleLarge.copy(
                 color = ZuppColors.Text,
-                fontSize = 22.sp,
+                fontSize = 20.sp,
                 fontWeight = FontWeight.Normal,
             ),
             cursorBrush = SolidColor(ZuppColors.Accent),
@@ -1026,7 +1027,7 @@ private fun SearchPill(
                             text = "Search",
                             modifier = Modifier.clearAndSetSemantics {},
                             color = ZuppColors.Muted,
-                            fontSize = 22.sp,
+                            fontSize = 20.sp,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

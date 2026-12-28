@@ -43,6 +43,45 @@ class WorkspaceDropPlacementTest {
     }
 
     @Test
+    fun drawerDropLandsInTheRequestedEmptyCell() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("zupp_prefs", 0).edit().clear().commit()
+        val repository = WorkspaceRepository.get(context)
+        val ref = AppRef("com.example.drawer", "Main")
+        val cells = MutableList<HomeItem?>(WORKSPACE_CELLS) { null }
+        cells[0] = HomeItem.App(AppRef("com.example.first", "Main"))
+        repository.setPages(listOf(HomePage("page-a", cells)))
+
+        val placedPage = repository.addAppToHomeCell(ref, "page-a", 6)
+
+        assertEquals(0, placedPage)
+        val page = repository.state.value.pages.first()
+        assertEquals(HomeItem.App(ref), page.cells[6])
+        assertEquals(null, page.cells[1])
+    }
+
+    @Test
+    fun drawerDropOnOccupiedCellFallsBackToNearestFreeAndRejectsDuplicates() {
+        val context = RuntimeEnvironment.getApplication()
+        context.getSharedPreferences("zupp_prefs", 0).edit().clear().commit()
+        val repository = WorkspaceRepository.get(context)
+        val ref = AppRef("com.example.drawer", "Main")
+        val occupied = AppRef("com.example.busy", "Main")
+        val cells = MutableList<HomeItem?>(WORKSPACE_CELLS) { null }
+        cells[0] = HomeItem.App(occupied)
+        repository.setPages(listOf(HomePage("page-a", cells)))
+
+        val first = repository.addAppToHomeCell(ref, "page-a", 0)
+        assertEquals(0, first)
+        val page = repository.state.value.pages.first()
+        // Nearest free cell to index 0 is index 1 (index 4 is also adjacent-ish but higher).
+        assertEquals(HomeItem.App(ref), page.cells[1])
+        assertEquals(HomeItem.App(occupied), page.cells[0])
+
+        assertEquals(-1, repository.addAppToHomeCell(ref, "page-a", 2))
+    }
+
+    @Test
     fun singleAppAndEmptyFoldersAreNormalizedAway() {
         val context = RuntimeEnvironment.getApplication()
         context.getSharedPreferences("zupp_prefs", 0).edit().clear().commit()

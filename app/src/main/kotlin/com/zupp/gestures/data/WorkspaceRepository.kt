@@ -197,6 +197,50 @@ class WorkspaceRepository private constructor(context: Context) {
         return true
     }
 
+    /**
+     * Adds [ref] from outside Home onto [pageId] at [cellIndex] when that cell is free, or the
+     * nearest free cell on that page; otherwise falls back to any free cell / a new page.
+     * Returns the zero-based page index it landed on, or -1 when it was already on Home.
+     */
+    @Synchronized
+    fun addAppToHomeCell(ref: AppRef, pageId: String?, cellIndex: Int?): Int {
+        val current = mutableState.value.normalized()
+        if (current.pages.any { page -> page.cells.any { it is HomeItem.App && it.ref == ref } }) {
+            return -1
+        }
+        val pages = current.pages.toMutableList()
+        val preferred = pages.indexOfFirst { it.id == pageId }.takeIf { it >= 0 } ?: 0
+        val page = pages[preferred]
+        val occupied = occupiedCells(page.cells, current.cols, current.rows)
+        val exact = cellIndex?.takeIf {
+            it in page.cells.indices && it !in occupied && page.cells[it] == null
+        }
+        val anchor = exact ?: nearestFreeCell(page, current.cols, current.rows, occupied, cellIndex)
+        if (anchor >= 0) {
+            val cells = page.cells.toMutableList()
+            cells[anchor] = HomeItem.App(ref)
+            pages[preferred] = page.copy(cells = cells)
+            persist(WorkspaceState(pages, current.cols, current.rows))
+            return preferred
+        }
+        for (index in pages.indices) {
+            if (index == preferred) continue
+            val cell = firstFreeCell(pages[index], current.cols, current.rows)
+            if (cell >= 0) {
+                val cells = pages[index].cells.toMutableList()
+                cells[cell] = HomeItem.App(ref)
+                pages[index] = pages[index].copy(cells = cells)
+                persist(WorkspaceState(pages, current.cols, current.rows))
+                return index
+            }
+        }
+        val cells = MutableList<HomeItem?>(current.cellsPerPage) { null }
+        cells[0] = HomeItem.App(ref)
+        pages.add(HomePage(newPageId(), cells))
+        persist(WorkspaceState(pages, current.cols, current.rows))
+        return pages.lastIndex
+    }
+
     /** True when [ref] sits on any home pane (top-level or inside a folder). */
     @Synchronized
     fun isAppOnHome(ref: AppRef): Boolean {

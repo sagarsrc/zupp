@@ -28,7 +28,9 @@ import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,6 +40,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
@@ -70,12 +73,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
@@ -139,6 +148,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Locale
+import kotlin.math.roundToInt
 
 /**
  * Restarts the launcher process after a configuration import so every repository (workspace,
@@ -194,6 +204,8 @@ private data class PendingWidget(
     val pageIndex: Int,
     val stage: WidgetStage,
 )
+
+private data class DrawerDragState(val app: AppInfo)
 
 /** Reload trigger queued through the single sequential app-list loader. */
 private data class ReloadRequest(
@@ -299,6 +311,9 @@ fun AppRoot(settings: SettingsRepository) {
     var contextMenuApp by remember { mutableStateOf<AppInfo?>(null) }
     var addToFolderApp by remember { mutableStateOf<AppInfo?>(null) }
     var openFolder by remember { mutableStateOf<OpenFolder?>(null) }
+    var drawerDrag by remember { mutableStateOf<DrawerDragState?>(null) }
+    val drawerDragPosition = remember { mutableStateOf(Offset.Zero) }
+    var drawerFadeOut by remember { mutableStateOf(false) }
     val homeDropRegistry = remember { HomeDropRegistry() }
     val folderChoices = remember(workspace.pages) {
         workspace.pages.flatMapIndexed { index, page ->
@@ -580,12 +595,7 @@ fun AppRoot(settings: SettingsRepository) {
     }
 
     fun addToHome(app: AppInfo) {
-        val added = workspaceRepository.addAppToFirstFree(app.ref)
-        if (added) {
-            notify("${app.label} added to Home screen")
-        } else {
-            notify("${app.label} is already on your Home screen")
-        }
+        workspaceRepository.addAppToFirstFree(app.ref)
     }
 
     /** Runs the action bound to [gesture] and always tells the user what happened. */
@@ -911,9 +921,18 @@ fun AppRoot(settings: SettingsRepository) {
     }
 
     val drawerTransition = updateTransition(drawerOpen && screen == Screen.HOME, label = "appDrawerSheet")
-    // Keep Home out of the composition until the drawer has finished sliding away.
-    val hideHomeContent = overlay == Overlay.SEARCH || drawerTransition.targetState ||
-        drawerTransition.currentState || drawerTransition.isRunning
+    val drawerDragging = drawerDrag != null
+    // Keep Home out of the composition until the drawer has finished sliding away, except while
+    // an app is being dragged out of the drawer: Home comes back so the drop cell is visible.
+    val drawerTransitionBusy = drawerTransition.targetState || drawerTransition.currentState ||
+        drawerTransition.isRunning
+    val hideHomeContent = overlay == Overlay.SEARCH ||
+        (drawerTransitionBusy && !drawerDragging && !drawerFadeOut)
+    LaunchedEffect(drawerOpen, drawerTransition.currentState, drawerTransition.isRunning) {
+        if (!drawerOpen && !drawerTransition.currentState && !drawerTransition.isRunning) {
+            drawerFadeOut = false
+        }
+    }
 
     Box(Modifier.fillMaxSize()) {
         if (screen == Screen.HOME) {
@@ -1178,10 +1197,7 @@ fun AppRoot(settings: SettingsRepository) {
                         pageId = target?.pageId ?: folderRef.pageId,
                         cellIndex = target?.cellIndex,
                     )
-                    val label = appsByKey[ref.key]?.label?.takeIf { it.isNotBlank() } ?: ref.packageName
-                    if (moved) {
-                        notify("$label moved to Home")
-                    }
+                    moved // visible result on Home; no snackbar needed
                 },
                 onRename = { name ->
                     val updated = workspace.pages.map { page ->
@@ -1236,6 +1252,8 @@ fun AppRoot(settings: SettingsRepository) {
             Box(
                 Modifier
                     .fillMaxSize()
+                    // Fade the sheet while an app is dragged out so Home is revealed underneath.
+                    .graphicsLayer { alpha = if (drawerDrag != null || drawerFadeOut) 0f else 1f }
                     // Paint scrim once edge-to-edge (before safeDrawingPadding) so system bars
                     // match and AppDrawer stays transparent on top.
                     .background(drawerSheetBg)
@@ -1266,6 +1284,28 @@ fun AppRoot(settings: SettingsRepository) {
                     },
                     onUninstallApp = { app -> uninstallApp(app) },
                     onClose = { drawerOpen = false },
+                    onDragOutStart = { app, position ->
+                        drawerDragPosition.value = position
+                        drawerDrag = DrawerDragState(app)
+                    },
+                    onDragOutMove = { position ->
+                        drawerDragPosition.value = position
+                    },
+                    onDragOutCancel = { drawerDrag = null },
+                    onDragOutEnd = { app, position ->
+                        drawerDrag = null
+                        drawerFadeOut = true
+                        drawerOpen = false
+                        if (!workspaceRepository.isAppOnHome(app.ref)) {
+                            val target = homeDropRegistry.targetAt(position)
+                            val placedPage = workspaceRepository.addAppToHomeCell(
+                                ref = app.ref,
+                                pageId = target?.pageId,
+                                cellIndex = target?.cellIndex,
+                            )
+                            if (placedPage >= 0) pane = placedPage + 1
+                        }
+                    },
                     backgroundColor = Color.Transparent,
                 )
             }
@@ -1449,9 +1489,7 @@ fun AppRoot(settings: SettingsRepository) {
                 onRemoveFromHome = if (menuFolder == null && workspaceRepository.isAppOnHome(menuApp.ref)) {
                     { app ->
                         contextMenuApp = null
-                        if (workspaceRepository.removeAppFromHome(app.ref)) {
-                            notify("${app.label} removed from Home screen")
-                        }
+                        workspaceRepository.removeAppFromHome(app.ref)
                     }
                 } else {
                     null
@@ -1487,9 +1525,7 @@ fun AppRoot(settings: SettingsRepository) {
                                             folderTarget.ref,
                                         )
                                         addToFolderApp = null
-                                        if (added) {
-                                            notify("$label added to $target")
-                                        } else {
+                                        if (!added) {
                                             notify("$label is already in $target")
                                         }
                                     }
@@ -1527,6 +1563,16 @@ fun AppRoot(settings: SettingsRepository) {
             )
         }
 
+        // Floating preview + Home drop-cell highlight while dragging an app out of the drawer.
+        val draggingApp = drawerDrag?.app
+        if (draggingApp != null) {
+            DrawerDragOverlay(
+                app = draggingApp,
+                position = drawerDragPosition,
+                registry = homeDropRegistry,
+            )
+        }
+
         // Gesture / bind feedback: announced to accessibility services via liveRegion.
         SnackbarHost(
             hostState = snackbarHostState,
@@ -1543,6 +1589,93 @@ fun AppRoot(settings: SettingsRepository) {
                 contentColor = ZuppColors.Text,
                 actionColor = ZuppColors.Accent,
                 dismissActionContentColor = ZuppColors.Muted,
+            )
+        }
+    }
+}
+
+
+/**
+ * Drawn above Home while an app is dragged out of the app drawer: highlights the Home grid cell
+ * under the finger and floats the dragged icon under the touch point.
+ */
+@Composable
+private fun DrawerDragOverlay(
+    app: AppInfo,
+    position: androidx.compose.runtime.State<Offset>,
+    registry: HomeDropRegistry,
+) {
+    val pos = position.value
+    val density = LocalDensity.current
+    val highlight = registry.boundsAt(pos)
+    Box(Modifier.fillMaxSize()) {
+        if (highlight != null) {
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset(highlight.left.roundToInt(), highlight.top.roundToInt()) }
+                    .size(
+                        width = with(density) { highlight.width.toDp() },
+                        height = with(density) { highlight.height.toDp() },
+                    )
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(ZuppColors.Accent.copy(alpha = 0.16f))
+                    .border(1.5.dp, ZuppColors.Accent.copy(alpha = 0.75f), RoundedCornerShape(22.dp)),
+            )
+        }
+        Box(
+            modifier = Modifier
+                .offset {
+                    val iconPx = with(density) { 58.dp.toPx() }
+                    IntOffset(
+                        (pos.x - iconPx / 2f).roundToInt(),
+                        (pos.y - iconPx / 2f).roundToInt(),
+                    )
+                }
+                .size(58.dp)
+                .graphicsLayer {
+                    scaleX = 1.08f
+                    scaleY = 1.08f
+                    shadowElevation = 16f
+                    alpha = 0.96f
+                }
+                .clip(RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            val icon = app.icon
+            if (icon != null) {
+                Image(
+                    bitmap = icon,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.fillMaxSize(),
+                )
+            } else {
+                Box(
+                    modifier = Modifier.fillMaxSize().background(ZuppColors.PanelHi),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = app.label.take(1).uppercase(),
+                        style = MaterialTheme.typography.titleLarge,
+                        color = ZuppColors.Text,
+                    )
+                }
+            }
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .safeDrawingPadding()
+                .padding(top = 10.dp)
+                .clip(RoundedCornerShape(50))
+                .background(if (ZuppColors.darkSurfaces) Color.Black.copy(alpha = 0.55f) else Color.White.copy(alpha = 0.82f))
+                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+        ) {
+            Text(
+                text = "Drop on Home to add",
+                style = MaterialTheme.typography.labelMedium,
+                color = ZuppColors.Text,
             )
         }
     }

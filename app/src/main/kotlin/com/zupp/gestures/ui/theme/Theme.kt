@@ -33,21 +33,21 @@ import com.zupp.gestures.data.SystemThemeMode
  * changes.
  */
 object ZuppColors {
-    var Ink: Color by mutableStateOf(Color(0xFF07080B))
+    var Ink: Color by mutableStateOf(Color(0xFF05060A))
         internal set
-    var InkSoft: Color by mutableStateOf(Color(0xFF0C0E13))
+    var InkSoft: Color by mutableStateOf(Color(0xFF0B0D12))
         internal set
-    var Panel: Color by mutableStateOf(Color(0xFF12141A))
+    var Panel: Color by mutableStateOf(Color(0xFF111319))
         internal set
-    var PanelHi: Color by mutableStateOf(Color(0xFF1A1D26))
+    var PanelHi: Color by mutableStateOf(Color(0xFF1C2029))
         internal set
-    var Stroke: Color by mutableStateOf(Color(0x1FFFFFFF))
+    var Stroke: Color by mutableStateOf(Color(0x1AFFFFFF))
         internal set
-    var StrokeStrong: Color by mutableStateOf(Color(0x33FFFFFF))
+    var StrokeStrong: Color by mutableStateOf(Color(0x38FFFFFF))
         internal set
-    var Text: Color by mutableStateOf(Color(0xFFF4F5F7))
+    var Text: Color by mutableStateOf(Color(0xFFF5F6F8))
         internal set
-    var Muted: Color by mutableStateOf(Color(0xFF9298A6))
+    var Muted: Color by mutableStateOf(Color(0xFF9AA1AE))
         internal set
 
     /** Fixed brand constants (never change with theme). */
@@ -97,96 +97,46 @@ private fun resolvePalette(
 ): ZuppPalette {
     val d = dynamicDark
     val l = dynamicLight
-    return when (accentPreference) {
-        AccentPreference.SYSTEM -> if (dark) {
-            ZuppPalette(
-                ink = Color(0xFF07080B),
-                inkSoft = d.surfaceContainerLow,
-                panel = d.surfaceContainer,
-                panelHi = d.surfaceContainerHigh,
-                stroke = d.outlineVariant,
-                strokeStrong = d.outline,
-                text = d.onSurface,
-                muted = d.onSurfaceVariant,
-                accent = d.primary,
-                onAccent = d.onPrimary,
-                scrim = d.scrim,
-            )
-        } else {
-            ZuppPalette(
-                ink = Color(0xFFF7F6F2),
-                inkSoft = l.surfaceContainerLow,
-                panel = l.surface,
-                panelHi = l.surfaceContainerHigh,
-                stroke = Color(0x14000000),
-                strokeStrong = Color(0x33000000),
-                text = l.onSurface,
-                muted = l.onSurfaceVariant,
-                accent = l.primary,
-                onAccent = l.onPrimary,
-                scrim = l.scrim,
-            )
+    val accent: Color
+    val onAccent: Color
+    when (accentPreference) {
+        AccentPreference.DEFAULT -> {
+            accent = if (dark) ZuppColors.DefaultAccent else Color(0xFF3B5A00)
+            onAccent = if (dark) ClassicOnAccent else Color.White
         }
-
-        AccentPreference.WALLPAPER -> if (dark) {
-            ZuppPalette(
-                ink = Color(0xFF07080B),
-                inkSoft = Color(0xFF0C0E13),
-                panel = Color(0xFF14161C),
-                panelHi = Color(0xFF1C2028),
-                stroke = Color(0x14FFFFFF),
-                strokeStrong = Color(0x2EFFFFFF),
-                text = Color(0xFFF4F5F7),
-                muted = Color(0xFF9AA0AE),
-                accent = d.primary,
-                onAccent = d.onPrimary,
-                scrim = ClassicScrim,
-            )
-        } else {
-            ZuppPalette(
-                ink = Color(0xFFF7F6F2),
-                inkSoft = Color(0xFFFBFBF9),
-                panel = Color.White,
-                panelHi = Color(0xFFF0F1F5),
-                stroke = Color(0x1A000000),
-                strokeStrong = Color(0x33000000),
-                text = Color(0xFF14161A),
-                muted = Color(0xFF565C68),
-                accent = l.primary,
-                onAccent = l.onPrimary,
-                scrim = Color(0x99000000),
-            )
+        AccentPreference.WALLPAPER, AccentPreference.SYSTEM -> {
+            accent = if (dark) d.primary else l.primary
+            onAccent = if (dark) d.onPrimary else l.onPrimary
         }
-
-        AccentPreference.DEFAULT -> if (dark) {
-            ZuppPalette(
-                ink = Color(0xFF07080B),
-                inkSoft = Color(0xFF0C0E13),
-                panel = Color(0xFF12141A),
-                panelHi = Color(0xFF1A1D26),
-                stroke = Color(0x1FFFFFFF),
-                strokeStrong = Color(0x33FFFFFF),
-                text = Color(0xFFF4F5F7),
-                muted = Color(0xFF9298A6),
-                accent = ZuppColors.DefaultAccent,
-                onAccent = ClassicOnAccent,
-                scrim = ClassicScrim,
-            )
-        } else {
-            ZuppPalette(
-                ink = Color(0xFFF7F6F2),
-                inkSoft = Color(0xFFFBFBF9),
-                panel = Color.White,
-                panelHi = Color(0xFFF0F1F5),
-                stroke = Color(0x1A000000),
-                strokeStrong = Color(0x33000000),
-                text = Color(0xFF14161A),
-                muted = Color(0xFF565C68),
-                accent = Color(0xFF3B5A00),
-                onAccent = Color.White,
-                scrim = Color(0x99000000),
-            )
-        }
+    }
+    return if (dark) {
+        ZuppPalette(
+            ink = Color(0xFF05060A),
+            inkSoft = Color(0xFF0B0D12),
+            panel = Color(0xFF111319),
+            panelHi = Color(0xFF1C2029),
+            stroke = Color(0x1AFFFFFF),
+            strokeStrong = Color(0x38FFFFFF),
+            text = Color(0xFFF5F6F8),
+            muted = Color(0xFF9AA1AE),
+            accent = accent,
+            onAccent = onAccent,
+            scrim = Color(0xF205060A),
+        )
+    } else {
+        ZuppPalette(
+            ink = Color(0xFFF6F5F1),
+            inkSoft = Color(0xFFFCFBF8),
+            panel = Color(0xFFFFFFFF),
+            panelHi = Color(0xFFEFEEE8),
+            stroke = Color(0x14000000),
+            strokeStrong = Color(0x2E000000),
+            text = Color(0xFF15171C),
+            muted = Color(0xFF5D6472),
+            accent = accent,
+            onAccent = onAccent,
+            scrim = Color(0x99000000),
+        )
     }
 }
 
@@ -257,30 +207,30 @@ private val ZuppTypography = Typography(
     displayLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Light,
-        fontSize = 76.sp,
-        lineHeight = 80.sp,
-        letterSpacing = (-2.5).sp,
+        fontSize = 72.sp,
+        lineHeight = 76.sp,
+        letterSpacing = (-2.4).sp,
     ),
     displayMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Light,
-        fontSize = 56.sp,
-        lineHeight = 60.sp,
-        letterSpacing = (-1.5).sp,
+        fontSize = 54.sp,
+        lineHeight = 58.sp,
+        letterSpacing = (-1.6).sp,
     ),
     headlineLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 32.sp,
-        lineHeight = 38.sp,
-        letterSpacing = (-0.8).sp,
+        fontSize = 30.sp,
+        lineHeight = 36.sp,
+        letterSpacing = (-0.7).sp,
     ),
     headlineMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 26.sp,
-        lineHeight = 32.sp,
-        letterSpacing = (-0.5).sp,
+        fontSize = 25.sp,
+        lineHeight = 31.sp,
+        letterSpacing = (-0.4).sp,
     ),
     headlineSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
@@ -292,65 +242,65 @@ private val ZuppTypography = Typography(
     titleLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
-        fontSize = 19.sp,
+        fontSize = 20.sp,
         lineHeight = 25.sp,
         letterSpacing = (-0.2).sp,
     ),
     titleMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
+        fontSize = 15.sp,
+        lineHeight = 21.sp,
         letterSpacing = 0.sp,
     ),
     titleSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 14.sp,
-        lineHeight = 20.sp,
+        lineHeight = 19.sp,
         letterSpacing = 0.1.sp,
     ),
     bodyLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 16.sp,
-        lineHeight = 24.sp,
+        lineHeight = 23.sp,
         letterSpacing = 0.sp,
     ),
     bodyMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 14.sp,
-        lineHeight = 21.sp,
+        lineHeight = 20.sp,
         letterSpacing = 0.1.sp,
     ),
     bodySmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Normal,
         fontSize = 12.sp,
-        lineHeight = 17.sp,
-        letterSpacing = 0.2.sp,
+        lineHeight = 16.sp,
+        letterSpacing = 0.15.sp,
     ),
     labelLarge = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 14.sp,
         lineHeight = 18.sp,
-        letterSpacing = 0.2.sp,
+        letterSpacing = 0.15.sp,
     ),
     labelMedium = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.Medium,
         fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.4.sp,
+        lineHeight = 15.sp,
+        letterSpacing = 0.2.sp,
     ),
     labelSmall = TextStyle(
         fontFamily = FontFamily.SansSerif,
         fontWeight = FontWeight.SemiBold,
         fontSize = 10.sp,
         lineHeight = 14.sp,
-        letterSpacing = 1.4.sp,
+        letterSpacing = 1.2.sp,
     ),
 )
 

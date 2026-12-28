@@ -72,6 +72,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.center
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.SolidColor
@@ -101,10 +102,12 @@ import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.data.StockLayouts
 import com.zupp.gestures.data.fuzzyMatchScore
 import com.zupp.gestures.ui.components.GlassCard
+import com.zupp.gestures.ui.components.GlassIconButton
+import com.zupp.gestures.ui.components.ZuppChip
 import com.zupp.gestures.ui.theme.ZuppColors
 import kotlin.math.abs
 
-private const val GROUP_CARD_HEIGHT_DP = 112
+private const val GROUP_CARD_HEIGHT_DP = 106
 private const val MAX_GROUPS = 12
 
 /** iOS-style neutral gray remove control (white × in a gray circle). */
@@ -348,15 +351,15 @@ fun AppLibraryPage(
             ),
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 10.dp),
+            modifier = Modifier.fillMaxWidth().padding(top = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
-                Text("Groups", style = MaterialTheme.typography.titleLarge, color = ZuppColors.Text)
-                Spacer(Modifier.height(2.dp))
+                Text("Groups", style = MaterialTheme.typography.headlineMedium, color = ZuppColors.Text)
+                Spacer(Modifier.height(3.dp))
                 Text(
-                    text = "${apps.size} apps · ${groups.size} sections",
-                    style = MaterialTheme.typography.labelMedium,
+                    text = "${apps.size} apps · ${groups.size} folders",
+                    style = MaterialTheme.typography.bodySmall,
                     color = ZuppColors.Muted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -375,10 +378,10 @@ fun AppLibraryPage(
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .clip(RoundedCornerShape(24.dp))
+                        .clip(RoundedCornerShape(26.dp))
                         .background(ZuppColors.Panel)
-                        .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(24.dp))
-                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                        .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(26.dp))
+                        .padding(horizontal = 15.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Icon(
@@ -420,39 +423,28 @@ fun AppLibraryPage(
                         )
                     }
                 }
-                IconButton(onClick = { searchActive = false }) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Close group search",
-                        tint = ZuppColors.Text,
-                    )
-                }
+                GlassIconButton(
+                    icon = Icons.Rounded.Close,
+                    onClick = { searchActive = false },
+                    contentDescription = "Close group search",
+                )
             }
-        } else {
+        } else if (editMode) {
             Row(
-                modifier = Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 10.dp),
+                modifier = Modifier.fillMaxWidth().padding(top = 16.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                if (editMode) {
-                    SmallChip(text = "Done", primary = true, onClick = { editMode = false })
-                    SmallChip(text = "＋ Section", onClick = { showAddSection = true })
-                    SmallChip(text = "Reset folders", onClick = { showResetConfirm = true })
-                } else {
-                    SmallChip(text = "Edit", onClick = {
-                        haptic(HapticFeedbackConstants.LONG_PRESS)
-                        editMode = true
-                    })
-                }
+                SmallChip(text = "Done", primary = true, onClick = { editMode = false })
+                SmallChip(text = "＋ Section", onClick = { showAddSection = true })
+                SmallChip(text = "Reset folders", onClick = { showResetConfirm = true })
             }
-            if (editMode) {
-                Text(
-                    text = "Hold & drag to reorder folders · tap × to hide or delete · tap a folder to edit its apps",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = ZuppColors.Muted,
-                    modifier = Modifier.padding(bottom = 8.dp),
-                )
-            }
+            Text(
+                text = "Drag to reorder · × hides or deletes · tap to edit apps",
+                style = MaterialTheme.typography.bodySmall,
+                color = ZuppColors.Muted,
+                modifier = Modifier.padding(bottom = 8.dp),
+            )
         }
 
         if (searching) {
@@ -475,9 +467,9 @@ fun AppLibraryPage(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .background(ZuppColors.Panel)
-                            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(18.dp))
+                            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(20.dp))
                             .clickable {
                                 searchActive = false
                                 onOpenApp(app)
@@ -513,13 +505,13 @@ fun AppLibraryPage(
             // Fixed-height 3-column grid (max 12 compact cards) so gaps keep passing touches to the
             // gesture surface underneath on Home/Groups; overflow folders are simply omitted.
             Column(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth().weight(1f).padding(top = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
             groups.chunked(3).forEachIndexed { rowIdx, rowGroups ->
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     rowGroups.forEachIndexed { col, group ->
                         val index = rowIdx * 3 + col
@@ -672,13 +664,14 @@ fun AppLibraryPage(
                                     maxLines = 1,
                                 )
                             }
-                            IconButton(onClick = { openGroupName = null }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Close ${openGroup.name}",
-                                    tint = ZuppColors.Text,
-                                )
-                            }
+                            GlassIconButton(
+                                icon = Icons.Rounded.Close,
+                                onClick = { openGroupName = null },
+                                contentDescription = "Close ${openGroup.name}",
+                                size = 38.dp,
+                                iconSize = 18.dp,
+                            )
+                            Spacer(Modifier.width(6.dp))
                         }
                         Row(
                             modifier = Modifier.padding(bottom = 6.dp),
@@ -924,18 +917,7 @@ private fun cappedGroups(
 
 @Composable
 private fun SmallChip(text: String, primary: Boolean = false, onClick: () -> Unit) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = if (primary) ZuppColors.Ink else ZuppColors.Text,
-        maxLines = 1,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(if (primary) ZuppColors.Accent else ZuppColors.PanelHi)
-            .border(1.dp, if (primary) ZuppColors.Accent else ZuppColors.Stroke, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 11.dp, vertical = 5.dp),
-    )
+    ZuppChip(text = text, onClick = onClick, primary = primary)
 }
 
 /** iOS-style jiggle: small rotation oscillation with a per-item phase offset, only while active. */
@@ -1080,8 +1062,8 @@ private fun GroupCard(
             GlassCard(
                 modifier = Modifier.fillMaxSize(),
                 onClick = null,
-                contentPadding = PaddingValues(10.dp),
-                shape = RoundedCornerShape(18.dp),
+                contentPadding = PaddingValues(11.dp),
+                shape = RoundedCornerShape(22.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1089,29 +1071,32 @@ private fun GroupCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     group.apps.take(3).forEach { app ->
-                        Box(modifier = Modifier.size(30.dp).clip(RoundedCornerShape(9.dp))) {
+                        Box(modifier = Modifier.size(28.dp).clip(RoundedCornerShape(9.dp))) {
                             MiniAppIcon(app = app, themedIcons = themedIcons)
                         }
                     }
                     if (group.apps.isEmpty()) {
                         Box(
-                            modifier = Modifier.size(30.dp).clip(RoundedCornerShape(9.dp)).background(ZuppColors.PanelHi),
+                            modifier = Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(ZuppColors.PanelHi),
                             contentAlignment = Alignment.Center,
                         ) {
                             Icon(Icons.Rounded.Add, contentDescription = null, tint = ZuppColors.Muted, modifier = Modifier.size(14.dp))
                         }
                     }
                 }
-                Spacer(Modifier.height(8.dp))
+                Spacer(Modifier.height(9.dp))
                 Text(
                     text = group.name,
-                    style = MaterialTheme.typography.titleSmall,
+                    style = MaterialTheme.typography.titleSmall.copy(
+                        fontSize = 13.sp,
+                        lineHeight = 17.sp,
+                        letterSpacing = 0.sp,
+                    ),
                     color = ZuppColors.Text,
-                    minLines = 1,
-                    maxLines = 2,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
-                Spacer(Modifier.height(1.dp))
+                Spacer(Modifier.height(3.dp))
                 Text(
                     text = if (group.apps.size == 1) "1 app" else "${group.apps.size} apps",
                     style = MaterialTheme.typography.bodySmall,
@@ -1285,7 +1270,7 @@ private fun SectionGridCell(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Box(Modifier.size(48.dp).clip(RoundedCornerShape(14.dp))) {
+                Box(Modifier.size(50.dp).clip(RoundedCornerShape(15.dp))) {
                     MiniAppIcon(app = app, themedIcons = themedIcons)
                 }
                 Text(

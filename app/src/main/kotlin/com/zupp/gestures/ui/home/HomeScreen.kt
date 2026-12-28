@@ -43,6 +43,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
@@ -95,6 +96,7 @@ import com.zupp.gestures.data.HomeItem
 import com.zupp.gestures.data.HomePage
 import com.zupp.gestures.data.WallpaperBackdrop
 import com.zupp.gestures.ui.common.displayTitle
+import com.zupp.gestures.ui.components.ZuppChip
 import com.zupp.gestures.ui.theme.ZuppColors
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -161,7 +163,7 @@ fun HomeScreen(
     modifier: Modifier = Modifier,
     dropRegistry: HomeDropRegistry? = null,
 ) {
-    val homeLabelShadowAlpha = if (wallpaperEnabled) {
+    val homeLabelShadowAlpha = if (wallpaperEnabled && ZuppColors.darkSurfaces) {
         WallpaperBackdrop.shadowAlpha(labelShadowStrength)
     } else {
         0f
@@ -439,7 +441,7 @@ fun HomeScreen(
                             val pageIndex = i - 1
                             Box(Modifier.width(widthDp).fillMaxHeight()) {
                                 // Clock removed: workspace fills the pane, padded to clear the gear.
-                                Box(modifier = Modifier.fillMaxSize().padding(top = 68.dp)) {
+                                Box(modifier = Modifier.fillMaxSize().padding(top = 62.dp)) {
                                         Workspace(
                                             pages = pages,
                                             appsByKey = appsByKey,
@@ -475,60 +477,34 @@ fun HomeScreen(
                                     onClick = currentSettings,
                                     modifier = Modifier
                                         .align(Alignment.TopEnd)
-                                        .padding(top = 14.dp, end = 20.dp),
+                                        .padding(top = 12.dp, end = 20.dp),
                                 )
                                 if (homeEditMode && pane == pageIndex + 1) {
                                     Column(
                                         modifier = Modifier
                                             .align(Alignment.TopEnd)
-                                            .padding(top = 14.dp, end = 84.dp),
+                                            .padding(top = 12.dp, end = 78.dp),
                                         horizontalAlignment = Alignment.End,
                                     ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = "＋ Add",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = ZuppColors.Text,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(ZuppColors.PanelHi)
-                                                    .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
-                                                    .clickable(onClick = onOpenHomeMenu)
-                                                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = if (logoOnlyHome) "Show labels" else "Hide labels",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = ZuppColors.Text,
-                                                maxLines = 1,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(ZuppColors.PanelHi)
-                                                    .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
-                                                    .clickable { onLogoOnlyHomeChange(!logoOnlyHome) }
-                                                    .padding(horizontal = 11.dp, vertical = 6.dp),
-                                            )
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        ) {
+                                            ZuppChip(text = "＋ Add", onClick = onOpenHomeMenu)
+                                            ZuppChip(
                                                 text = "Done",
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = ZuppColors.Ink,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(50))
-                                                    .background(ZuppColors.Accent)
-                                                    .clickable(onClick = onExitHomeEdit)
-                                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                                                primary = true,
+                                                onClick = onExitHomeEdit,
                                             )
                                         }
-                                        Spacer(Modifier.height(6.dp))
+                                        Spacer(Modifier.height(8.dp))
                                         Text(
-                                            text = "Tap × to remove · hold & drag to move",
+                                            text = "Drag to arrange · × removes",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = ZuppColors.Muted,
                                             textAlign = TextAlign.End,
-                                            maxLines = 2,
-                                            modifier = Modifier.width(170.dp),
+                                            maxLines = 1,
+                                            modifier = Modifier.width(200.dp),
                                         )
                                     }
                                 }
@@ -541,11 +517,12 @@ fun HomeScreen(
 
             // Bottom chrome (indicator + quick-launch dock) is shared by Groups and Home panes.
             Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Box(
-                        modifier = Modifier.fillMaxWidth().height(40.dp),
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        if (pane in 1..pages.size) {
+                    val showPaneBar = (pages.size > 1 || homeEditMode) && pane in 1..pages.size
+                    if (showPaneBar) {
+                        Box(
+                            modifier = Modifier.fillMaxWidth().height(40.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
                             PaneIndicator(
                                 pane = pane,
                                 pageCount = pages.size,
@@ -553,12 +530,16 @@ fun HomeScreen(
                                 onAddPane = onAddPane,
                                 onRemovePane = onRemovePane,
                                 draggingState = motionState,
+                                editMode = homeEditMode,
+                                wallpaperEnabled = wallpaperEnabled,
                                 labelShadowAlpha = homeLabelShadowAlpha,
                             )
                         }
+                    } else {
+                        Spacer(Modifier.height(6.dp))
                     }
 
-                    Spacer(Modifier.height(4.dp))
+                    Spacer(Modifier.height(2.dp))
                     if (state.dockVisible) {
                         HomeDock(
                             state,
@@ -568,6 +549,7 @@ fun HomeScreen(
                             onLongPress = onEnterHomeEdit,
                             labelShadowAlpha = homeLabelShadowAlpha,
                             showLabel = !logoOnlyHome,
+                            wallpaperEnabled = wallpaperEnabled,
                         )
                     } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -636,16 +618,35 @@ private fun PaneIndicator(
     onAddPane: () -> Unit,
     onRemovePane: (Int) -> Unit,
     draggingState: State<Boolean>,
+    editMode: Boolean,
+    wallpaperEnabled: Boolean,
     labelShadowAlpha: Float = 0f,
 ) {
     val dragging = draggingState.value
-    var editMode by remember { mutableStateOf(false) }
+    val glassShape = RoundedCornerShape(50)
+    val glassBg = if (ZuppColors.darkSurfaces) {
+        Color.Black.copy(alpha = 0.30f)
+    } else {
+        Color.White.copy(alpha = 0.66f)
+    }
     Box(
-        modifier = Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 20.dp),
+        modifier = Modifier.fillMaxWidth().height(40.dp).padding(horizontal = 16.dp),
         contentAlignment = Alignment.Center,
     ) {
-        // Dots always stay perfectly centred regardless of chips on either side.
+        // Quiet dots: no container on the plain black canvas, a soft capsule over wallpaper.
         Row(
+            modifier = Modifier
+                .then(
+                    if (wallpaperEnabled) {
+                        Modifier
+                            .clip(glassShape)
+                            .background(glassBg)
+                            .border(1.dp, ZuppColors.Stroke, glassShape)
+                            .padding(horizontal = 4.dp)
+                    } else {
+                        Modifier
+                    }
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center,
         ) {
@@ -657,67 +658,39 @@ private fun PaneIndicator(
                     label = "paneDotWidth",
                 )
                 val color by animateColorAsState(
-                    targetValue = if (selected) ZuppColors.Accent else ZuppColors.StrokeStrong,
+                    targetValue = if (selected) ZuppColors.Accent else ZuppColors.Muted.copy(alpha = 0.55f),
                     animationSpec = tween(220),
                     label = "paneDotColor",
                 )
                 Box(
                     modifier = Modifier
-                        .size(width = 28.dp, height = 40.dp)
+                        .size(width = 26.dp, height = 30.dp)
                         .clip(CircleShape)
                         .clickable { onPaneChange(page + 1) },
                     contentAlignment = Alignment.Center,
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(width = width, height = 5.dp)
+                            .size(width = width, height = 6.dp)
                             .clip(RoundedCornerShape(50))
                             .background(color),
                     )
                 }
             }
         }
-        if (!dragging) {
-            if (editMode) {
-                Row(
-                    modifier = Modifier.align(Alignment.CenterStart),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    PaneChip(text = "＋ Pane", onClick = onAddPane)
-                    if (pageCount > 1) {
-                        PaneChip(text = "Remove", onClick = { onRemovePane(pane - 1) })
-                    }
+        if (!dragging && editMode) {
+            Row(
+                modifier = Modifier.align(Alignment.CenterStart),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                ZuppChip(text = "＋ Pane", onClick = onAddPane)
+                if (pageCount > 1) {
+                    ZuppChip(text = "Remove", onClick = { onRemovePane(pane - 1) })
                 }
             }
-            Text(
-                text = if (editMode) "Done" else "Edit",
-                style = labelStyleWithShadow(MaterialTheme.typography.labelMedium, labelShadowAlpha),
-                color = ZuppColors.Muted,
-                modifier = Modifier
-                    .align(Alignment.CenterEnd)
-                    .clip(RoundedCornerShape(50))
-                    .clickable { editMode = !editMode }
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
-            )
         }
     }
-}
-
-@Composable
-private fun PaneChip(text: String, onClick: () -> Unit) {
-    Text(
-        text = text,
-        style = MaterialTheme.typography.labelMedium,
-        color = ZuppColors.Text,
-        maxLines = 1,
-        modifier = Modifier
-            .clip(RoundedCornerShape(50))
-            .background(ZuppColors.PanelHi)
-            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 10.dp, vertical = 5.dp),
-    )
 }
 
 @Composable
@@ -850,6 +823,7 @@ private fun HomeClockBlock(
 }
 
 /** Quick-launch dock: only app icons (no Apps folder logo); swipe up on Home opens the drawer. */
+/** Quick-launch dock: a frosted capsule with up to four app icons; swipe up opens the drawer. */
 @Composable
 private fun HomeDock(
     state: HomeState,
@@ -859,14 +833,36 @@ private fun HomeDock(
     onLongPress: () -> Unit = {},
     labelShadowAlpha: Float = 0f,
     showLabel: Boolean = true,
+    wallpaperEnabled: Boolean = false,
 ) {
     BoxWithConstraints(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
         contentAlignment = Alignment.TopCenter,
     ) {
-        val tileSize = (maxWidth / 5 - 16.dp).coerceIn(1.dp, 56.dp)
+        val tileSize = (maxWidth / 5 - 8.dp).coerceIn(1.dp, 56.dp)
+        val dockShape = RoundedCornerShape(30.dp)
+        val dockBg = if (ZuppColors.darkSurfaces) {
+            Color.Black.copy(alpha = 0.32f)
+        } else {
+            Color.White.copy(alpha = 0.66f)
+        }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (wallpaperEnabled) {
+                        Modifier
+                            .clip(dockShape)
+                            .background(dockBg)
+                            .border(1.dp, ZuppColors.Stroke, dockShape)
+                    } else {
+                        Modifier
+                    }
+                )
+                .padding(
+                    horizontal = if (wallpaperEnabled) 8.dp else 0.dp,
+                    vertical = if (wallpaperEnabled) 8.dp else 0.dp,
+                ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             state.dockApps.take(4).forEach { app ->

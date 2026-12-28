@@ -827,7 +827,7 @@ private fun labelStyleWithShadow(
     base: TextStyle,
     wallpaperEnabled: Boolean,
     strength: Float,
-): TextStyle = if (wallpaperEnabled) {
+): TextStyle = if (wallpaperEnabled && ZuppColors.darkSurfaces) {
     base.copy(
         shadow = Shadow(
             color = Color.Black.copy(alpha = WallpaperBackdrop.shadowAlpha(strength)),

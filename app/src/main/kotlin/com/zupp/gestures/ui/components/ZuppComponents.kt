@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -38,10 +39,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -62,12 +68,25 @@ fun ZuppBackground(
     content: @Composable BoxScope.() -> Unit,
 ) {
     if (wallpaperScrim != null) {
-        // Window behind is transparent, showing the real Android wallpaper. Only a translucent
-        // black scrim is drawn here so the wallpaper stays visible.
+        // Window behind is transparent, showing the real Android wallpaper. Draw a theme-aware
+        // scrim (deep black on dark, frosted cream on light) plus soft top/bottom veils so status
+        // bar chrome and the dock stay legible while the wallpaper remains visible in the middle.
+        val light = !ZuppColors.darkSurfaces
+        val base = if (light) Color(0xFFF6F5F1) else Color(0xFF05060A)
+        val raw = wallpaperScrim.coerceIn(0f, 1f)
+        val alpha = if (light) (0.42f + raw * 0.5f).coerceIn(0f, 0.94f) else raw
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = wallpaperScrim.coerceIn(0f, 1f))),
+                .background(base.copy(alpha = alpha))
+                .background(
+                    Brush.verticalGradient(
+                        0f to base.copy(alpha = if (light) 0.28f else 0.42f),
+                        0.22f to Color.Transparent,
+                        0.72f to Color.Transparent,
+                        1f to base.copy(alpha = if (light) 0.34f else 0.5f),
+                    )
+                ),
             content = content,
         )
         return
@@ -126,7 +145,7 @@ fun GlassCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
     contentPadding: PaddingValues = PaddingValues(0.dp),
-    shape: RoundedCornerShape = RoundedCornerShape(28.dp),
+    shape: RoundedCornerShape = RoundedCornerShape(24.dp),
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -139,8 +158,20 @@ fun GlassCard(
     Column(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
+            .then(
+                if (ZuppColors.darkSurfaces) Modifier
+                else Modifier.shadow(3.dp, shape, clip = false)
+            )
             .clip(shape)
-            .background(ZuppColors.Panel)
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        ZuppColors.Panel,
+                        ZuppColors.Panel,
+                        ZuppColors.PanelHi,
+                    )
+                )
+            )
             .border(BorderStroke(1.dp, ZuppColors.Stroke), shape)
             .then(
                 if (onClick != null) {
@@ -161,9 +192,9 @@ fun GlassCard(
 fun SectionLabel(text: String, modifier: Modifier = Modifier) {
     Text(
         text = text.uppercase(),
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.1.sp),
         color = ZuppColors.Muted,
-        modifier = modifier.padding(horizontal = 4.dp, vertical = 8.dp),
+        modifier = modifier.padding(horizontal = 4.dp, vertical = 6.dp),
     )
 }
 
@@ -194,7 +225,7 @@ fun ZuppTopBar(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleLarge,
+                style = MaterialTheme.typography.headlineSmall,
                 color = ZuppColors.Text,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -258,7 +289,7 @@ fun PrimaryButton(
     Row(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(50))
             .background(if (enabled) ZuppColors.Accent else ZuppColors.PanelHi)
             .clickable(
                 enabled = enabled,
@@ -266,7 +297,8 @@ fun PrimaryButton(
                 indication = null,
                 onClick = onClick,
             )
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -305,11 +337,12 @@ fun GhostButton(
     Row(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(50))
             .background(ZuppColors.PanelHi)
-            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(12.dp))
+            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(50))
             .clickable(interactionSource = interaction, indication = null, onClick = onClick)
-            .padding(horizontal = 14.dp, vertical = 9.dp),
+            .heightIn(min = 44.dp)
+            .padding(horizontal = 18.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -345,7 +378,8 @@ fun IconBadge(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(size * 0.32f))
-            .background(background),
+            .background(background)
+            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(size * 0.32f)),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -370,7 +404,7 @@ fun StatusPill(
             .clip(RoundedCornerShape(50))
             .background(tint.copy(alpha = 0.12f))
             .border(1.dp, tint.copy(alpha = 0.25f), RoundedCornerShape(50))
-            .padding(horizontal = 8.dp, vertical = 3.dp),
+            .padding(horizontal = 9.dp, vertical = 4.dp),
     ) {
         Text(
             text = text,
@@ -408,6 +442,94 @@ fun EmptyState(
             style = MaterialTheme.typography.bodyMedium,
             color = ZuppColors.Muted,
             textAlign = TextAlign.Center,
+        )
+    }
+}
+
+/** Circular translucent icon button used for chrome (settings gear, close, top-bar actions). */
+@Composable
+fun GlassIconButton(
+    icon: ImageVector,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    contentDescription: String? = null,
+    size: Dp = 42.dp,
+    iconSize: Dp = 19.dp,
+    tint: Color = ZuppColors.Text,
+    background: Color = if (ZuppColors.darkSurfaces) {
+        Color.White.copy(alpha = 0.09f)
+    } else {
+        Color.White.copy(alpha = 0.74f)
+    },
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        targetValue = if (pressed) 0.9f else 1f,
+        animationSpec = spring(dampingRatio = 0.65f, stiffness = 700f),
+        label = "glassIconPress",
+    )
+    Box(
+        modifier = modifier
+            .size(size)
+            .graphicsLayer { scaleX = scale; scaleY = scale }
+            .clip(CircleShape)
+            .background(background)
+            .border(1.dp, ZuppColors.Stroke, CircleShape)
+            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+            .semantics {
+                role = Role.Button
+                if (contentDescription != null) this.contentDescription = contentDescription
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = tint,
+            modifier = Modifier.size(iconSize),
+        )
+    }
+}
+
+/** Compact pill chip used for edit-mode actions and selectors. */
+@Composable
+fun ZuppChip(
+    text: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    primary: Boolean = false,
+    icon: ImageVector? = null,
+    enabled: Boolean = true,
+) {
+    val shape = RoundedCornerShape(50)
+    val bg = if (primary) ZuppColors.Accent else ZuppColors.PanelHi.copy(alpha = 0.88f)
+    val fg = if (primary) ZuppColors.OnAccent else ZuppColors.Text
+    Row(
+        modifier = modifier
+            .clip(shape)
+            .background(bg)
+            .border(1.dp, if (primary) ZuppColors.Accent else ZuppColors.Stroke, shape)
+            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .heightIn(min = 34.dp)
+            .padding(horizontal = 13.dp, vertical = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        if (icon != null) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = fg,
+                modifier = Modifier.size(15.dp),
+            )
+            Spacer(Modifier.width(5.dp))
+        }
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelMedium,
+            color = fg,
+            maxLines = 1,
         )
     }
 }

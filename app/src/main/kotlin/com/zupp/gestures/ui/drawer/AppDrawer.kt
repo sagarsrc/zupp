@@ -76,6 +76,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
@@ -95,6 +96,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.customActions
 import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.onLongClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -111,20 +113,23 @@ import com.zupp.gestures.data.AppRanking
 import com.zupp.gestures.data.AppUsage
 import com.zupp.gestures.data.fuzzyMatchScore
 import com.zupp.gestures.ui.components.EmptyState
+import com.zupp.gestures.ui.components.GlassIconButton
 import com.zupp.gestures.ui.components.SectionLabel
+import com.zupp.gestures.ui.components.ZuppChip
 import com.zupp.gestures.ui.components.ZuppDivider
 import com.zupp.gestures.ui.home.PaneGear
 import com.zupp.gestures.ui.theme.ZuppColors
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.abs
 
 // Touch width of the A–Z rail strip; also the gutter the pull-down search
 // gesture ignores so rail touches never open search.
 private val RailTouchWidth = 56.dp
 
-private val DrawerTileCorner = RoundedCornerShape(18.dp)
+private val DrawerTileCorner = RoundedCornerShape(16.dp)
 private const val TOP_APPS_LIMIT = 4
 
 /** One row in the flattened grid model: either a letter header or an app cell. */
@@ -204,13 +209,16 @@ fun AppDrawer(
     backgroundColor: Color = Color.Black,
     onPaneDrag: (Float) -> Unit = {},
     onPaneDragEnd: (Float, Float) -> Unit = { _, _ -> },
+    onDragOutStart: ((AppInfo, Offset) -> Unit)? = null,
+    onDragOutMove: ((Offset) -> Unit)? = null,
+    onDragOutEnd: ((AppInfo, Offset) -> Unit)? = null,
+    onDragOutCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val snapshot = apps.toList()
     val index = remember(snapshot) { buildIndex(snapshot) }
     var searchActive by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
-    var editMode by remember { mutableStateOf(false) }
     // Pressing Back while the keyboard is shown is consumed by the IME; close search in the
     // same gesture so leaving search never needs three Back presses.
     val imeVisible = WindowInsets.isImeVisible
@@ -288,12 +296,10 @@ fun AppDrawer(
         if (!isCurrentPane) {
             searchActive = false
             searchQuery = ""
-            editMode = false
         }
     }
     LaunchedEffect(searchActive) {
         if (searchActive) {
-            editMode = false
             try {
                 searchFocus.requestFocus()
                 keyboard?.show()
@@ -312,14 +318,11 @@ fun AppDrawer(
     LaunchedEffect(searching) {
         if (isCurrentPane) gridState.scrollToItem(0)
     }
-    BackHandler(enabled = isCurrentPane && onClose != null && !searchActive && !editMode) {
+    BackHandler(enabled = isCurrentPane && onClose != null && !searchActive) {
         onClose?.invoke()
     }
     BackHandler(enabled = isCurrentPane && searchActive) {
         searchActive = false
-    }
-    BackHandler(enabled = isCurrentPane && editMode) {
-        editMode = false
     }
     // Letter currently at the top of the grid (for the scroll hint while browsing).
     val currentLetter by remember(index, displayLetterAtItem, gridState) {
@@ -402,23 +405,12 @@ fun AppDrawer(
                     }
                 }
             }
-            // Long-press on non-app areas enters drawer edit mode; tap empty space exits.
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onLongPress = {
-                        if (!searchActive && isCurrentPane) editMode = true
-                    },
-                    onTap = {
-                        if (editMode) editMode = false
-                    },
-                )
-            }
             // Swipe down at the top of the drawer opens the inline search (same gesture as
             // swipe down on the Groups pane).
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    val startedAtTop = !editMode &&
+                    val startedAtTop =
                         gridState.firstVisibleItemIndex == 0 &&
                         gridState.firstVisibleItemScrollOffset == 0
                     // Touches on the A–Z rail must scrub letters, never trigger pull-down search.
@@ -451,48 +443,31 @@ fun AppDrawer(
                 }
             },
     ) {
-        Column(modifier = Modifier.fillMaxSize().padding(top = 8.dp, bottom = 12.dp)) {
-                // Search pill / inline search field and gear share one row: 20dp gutter.
-                if (editMode) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Text(
-                            text = "Done",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ZuppColors.OnAccent,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(ZuppColors.Accent)
-                                .clickable(onClick = { editMode = false })
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
-                        )
-                        Text(
-                            text = "Tap × to remove an app · tap empty space to finish",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = ZuppColors.Muted,
-                            maxLines = 2,
-                        )
-                    }
-                } else Row(
+        Column(modifier = Modifier.fillMaxSize().padding(top = 6.dp, bottom = 12.dp)) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterHorizontally)
+                        .padding(bottom = 6.dp)
+                        .size(width = 36.dp, height = 4.dp)
+                        .clip(RoundedCornerShape(50))
+                        .background(ZuppColors.Muted.copy(alpha = 0.45f)),
+                )
+                // Search pill / inline search field and close share one row: 20dp gutter.
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(start = 20.dp, end = 20.dp, top = 14.dp, bottom = 10.dp),
+                        .padding(start = 20.dp, end = 20.dp, top = 8.dp, bottom = 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (searchActive) {
                         Row(
                             modifier = Modifier
                                 .weight(1f)
-                                .clip(RoundedCornerShape(24.dp))
+                                .clip(RoundedCornerShape(26.dp))
                                 .background(ZuppColors.Panel)
-                                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(24.dp))
-                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                                .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(26.dp))
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Icon(
@@ -534,27 +509,22 @@ fun AppDrawer(
                                 )
                             }
                         }
-                        IconButton(onClick = { searchActive = false }) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = "Close search",
-                                tint = ZuppColors.Text,
-                            )
-                        }
+                        GlassIconButton(
+                            icon = Icons.Rounded.Close,
+                            onClick = { searchActive = false },
+                            contentDescription = "Close search",
+                        )
                     } else {
                         SearchPill(
                             onSearch = { searchActive = true },
                             modifier = Modifier.weight(1f),
                         )
-                        PaneGear(onClick = onOpenSettings)
                         if (onClose != null) {
-                            IconButton(onClick = { onClose() }) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Close,
-                                    contentDescription = "Close app drawer",
-                                    tint = ZuppColors.Text,
-                                )
-                            }
+                            GlassIconButton(
+                                icon = Icons.Rounded.Close,
+                                onClick = { onClose() },
+                                contentDescription = "Close app drawer",
+                            )
                         }
                     }
                 }
@@ -577,10 +547,10 @@ fun AppDrawer(
                             columns = GridCells.Fixed(4),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                start = 12.dp,
-                                end = 12.dp,
-                                top = 2.dp,
-                                bottom = 24.dp,
+                                start = 16.dp,
+                                end = 16.dp,
+                                top = 4.dp,
+                                bottom = 28.dp,
                             ),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -593,10 +563,12 @@ fun AppDrawer(
                                     app = app,
                                     showBadge = showBadges && (badgeMap[app.packageName] ?: 0) > 0,
                                     themedIcons = themedIcons,
-                                    editMode = editMode,
-                                    onRemove = { onUninstallApp(app) },
                                     onOpenApp = onOpenApp,
                                     onLongPressApp = onLongPressApp,
+                                    onDragOutStart = onDragOutStart,
+                                    onDragOutMove = onDragOutMove,
+                                    onDragOutEnd = onDragOutEnd,
+                                    onDragOutCancel = onDragOutCancel,
                                 )
                             }
                         }
@@ -619,10 +591,10 @@ fun AppDrawer(
                             columns = GridCells.Fixed(4),
                             modifier = Modifier.fillMaxSize(),
                             contentPadding = PaddingValues(
-                                start = 12.dp,
+                                start = 16.dp,
                                 end = 54.dp,
-                                top = 2.dp,
-                                bottom = 24.dp,
+                                top = 4.dp,
+                                bottom = 28.dp,
                             ),
                             horizontalArrangement = Arrangement.spacedBy(4.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp),
@@ -648,29 +620,38 @@ fun AppDrawer(
                                 when (item) {
                                     DrawerItem.TopHeader -> SectionLabel(
                                         text = "Top apps",
-                                        modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                                        modifier = Modifier.padding(start = 2.dp, top = 8.dp, bottom = 2.dp),
                                     )
                                     is DrawerItem.TopApp -> DrawerAppCell(
                                         app = item.app,
                                         showBadge = showBadges && (badgeMap[item.app.packageName] ?: 0) > 0,
                                         themedIcons = themedIcons,
-                                        editMode = editMode,
-                                        onRemove = { onUninstallApp(item.app) },
                                         onOpenApp = onOpenApp,
                                         onLongPressApp = onLongPressApp,
+                                        onDragOutStart = onDragOutStart,
+                                        onDragOutMove = onDragOutMove,
+                                        onDragOutEnd = onDragOutEnd,
+                                        onDragOutCancel = onDragOutCancel,
                                     )
-                                    is DrawerItem.Header -> SectionLabel(
+                                    is DrawerItem.Header -> Text(
                                         text = item.letter,
-                                        modifier = Modifier.padding(start = 4.dp, top = 6.dp),
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontSize = 13.sp,
+                                            letterSpacing = 0.6.sp,
+                                        ),
+                                        color = ZuppColors.Muted,
+                                        modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 2.dp),
                                     )
                                     is DrawerItem.App -> DrawerAppCell(
                                         app = item.app,
                                         showBadge = showBadges && (badgeMap[item.app.packageName] ?: 0) > 0,
                                         themedIcons = themedIcons,
-                                        editMode = editMode,
-                                        onRemove = { onUninstallApp(item.app) },
                                         onOpenApp = onOpenApp,
                                         onLongPressApp = onLongPressApp,
+                                        onDragOutStart = onDragOutStart,
+                                        onDragOutMove = onDragOutMove,
+                                        onDragOutEnd = onDragOutEnd,
+                                        onDragOutCancel = onDragOutCancel,
                                     )
                                 }
                             }
@@ -729,15 +710,15 @@ private fun SearchPill(
     Row(
         modifier = modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(26.dp))
             .background(ZuppColors.Panel)
-            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(24.dp))
+            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(26.dp))
             .clickable(
                 interactionSource = interaction,
                 indication = null,
                 onClick = onSearch,
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp),
+            .padding(horizontal = 15.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(
@@ -762,21 +743,21 @@ private fun DrawerAppCell(
     app: AppInfo,
     showBadge: Boolean,
     themedIcons: Boolean,
-    editMode: Boolean,
-    onRemove: () -> Unit,
     onOpenApp: (AppInfo) -> Unit,
     onLongPressApp: (AppInfo) -> Unit,
+    onDragOutStart: ((AppInfo, Offset) -> Unit)? = null,
+    onDragOutMove: ((Offset) -> Unit)? = null,
+    onDragOutEnd: ((AppInfo, Offset) -> Unit)? = null,
+    onDragOutCancel: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val label = displayLabel(app)
-    val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
+    val pressed = remember { mutableStateOf(false) }
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.90f else 1f,
+        targetValue = if (pressed.value) 0.90f else 1f,
         animationSpec = spring(dampingRatio = 0.62f, stiffness = 800f),
         label = "drawerCellPress",
     )
-    val jiggle = rememberDrawerJiggle(active = editMode, phase = label.hashCode())
     Box(contentAlignment = Alignment.Center) {
         Column(
             modifier = modifier
@@ -784,30 +765,33 @@ private fun DrawerAppCell(
                 .graphicsLayer {
                     scaleX = scale
                     scaleY = scale
-                    rotationZ = jiggle.value
                 }
                 .clip(DrawerTileCorner)
-                .combinedClickable(
-                    enabled = !editMode,
-                    interactionSource = interaction,
-                    indication = null,
-                    onClickLabel = "Open $label",
-                    onLongClickLabel = "App options for $label",
-                    onClick = { onOpenApp(app) },
-                    onLongClick = { onLongPressApp(app) },
+                .then(
+                    Modifier.drawerCellGestures(
+                        app = app,
+                        label = label,
+                        onTap = { onOpenApp(app) },
+                        onLongPress = { onLongPressApp(app) },
+                        onDragStart = onDragOutStart,
+                        onDragMove = onDragOutMove,
+                        onDragEnd = onDragOutEnd,
+                        onDragCancel = onDragOutCancel,
+                        onPressChanged = { pressed.value = it },
+                    )
                 )
-                .padding(vertical = 6.dp),
+                .padding(vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             DrawerAppIcon(
                 app = app,
                 label = label,
                 themedIcons = themedIcons,
                 showBadge = showBadge,
-                size = 56.dp,
-                corner = 18.dp,
-                fontSize = 22.sp,
+                size = 54.dp,
+                corner = 16.dp,
+                fontSize = 21.sp,
             )
             Text(
                 text = label,
@@ -818,27 +802,114 @@ private fun DrawerAppCell(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        if (editMode) {
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .offset(x = 6.dp, y = 2.dp)
-                    .size(26.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF8E8E93))
-                    .border(1.5.dp, ZuppColors.Ink, CircleShape)
-                    .clickable(onClick = onRemove),
-                contentAlignment = Alignment.Center,
-            ) {
-                Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = "Remove $label",
-                    tint = Color.White,
-                    modifier = Modifier.size(14.dp),
-                )
+    }
+}
+
+/**
+ * Tap opens the app, stationary long-press opens the app options sheet, and holding then dragging
+ * hands the icon to the Home drop overlay. Movement before the long-press threshold is left
+ * unconsumed so the grid still scrolls normally.
+ */
+@Composable
+private fun Modifier.drawerCellGestures(
+    app: AppInfo,
+    label: String,
+    onTap: () -> Unit,
+    onLongPress: () -> Unit,
+    onDragStart: ((AppInfo, Offset) -> Unit)?,
+    onDragMove: ((Offset) -> Unit)?,
+    onDragEnd: ((AppInfo, Offset) -> Unit)?,
+    onDragCancel: (() -> Unit)?,
+    onPressChanged: (Boolean) -> Unit,
+): Modifier {
+    val view = LocalView.current
+    val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val tapState = rememberUpdatedState(onTap)
+    val longPressState = rememberUpdatedState(onLongPress)
+    val dragStartState = rememberUpdatedState(onDragStart)
+    val dragMoveState = rememberUpdatedState(onDragMove)
+    val dragEndState = rememberUpdatedState(onDragEnd)
+    val dragCancelState = rememberUpdatedState(onDragCancel)
+    val pressState = rememberUpdatedState(onPressChanged)
+    return this
+        .onGloballyPositioned { coordsRef[0] = it }
+        .semantics {
+            role = Role.Button
+            onClick(label = "Open $label") { tapState.value(); true }
+            onLongClick(label = "App options for $label") { longPressState.value(); true }
+        }
+        .pointerInput(app.key) {
+            val slop = viewConfiguration.touchSlop
+            val longPressMs = 300L
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+                // Own the down like clickable does: blocks the drawer-level background
+                // long-press (edit mode) from stealing a cell hold before our drag starts.
+                down.consume()
+                var longPressed = false
+                var dragStarted = false
+                var finished = false
+                var remaining = longPressMs
+                pressState.value(true)
+                try {
+                    while (true) {
+                        val event = if (!longPressed && !finished) {
+                            withTimeoutOrNull(remaining) { awaitPointerEvent() }
+                        } else {
+                            awaitPointerEvent()
+                        }
+                        if (event == null) {
+                            longPressed = true
+                            try {
+                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                            } catch (_: RuntimeException) {
+                            }
+                            continue
+                        }
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        val delta = change.position - down.position
+                        val root = coordsRef[0]?.localToRoot(change.position) ?: change.position
+                        if (!longPressed) {
+                            if (change.isConsumed) break
+                            if (delta.getDistance() > slop) {
+                                // Vertical scroll / pane swipe: leave the stream to the container.
+                                break
+                            }
+                            if (!change.pressed) {
+                                if (delta.getDistance() <= slop) tapState.value()
+                                finished = true
+                                break
+                            }
+                            val elapsed = change.uptimeMillis - down.uptimeMillis
+                            remaining = (longPressMs - elapsed).coerceAtLeast(1L)
+                        } else if (!dragStarted) {
+                            change.consume()
+                            if (delta.getDistance() >= slop) {
+                                dragStarted = true
+                                dragStartState.value?.invoke(app, root)
+                            } else if (!change.pressed) {
+                                longPressState.value()
+                                finished = true
+                                break
+                            }
+                        } else {
+                            change.consume()
+                            if (change.pressed) {
+                                dragMoveState.value?.invoke(root)
+                            } else {
+                                dragStarted = false
+                                dragEndState.value?.invoke(app, root)
+                                finished = true
+                                break
+                            }
+                        }
+                    }
+                } finally {
+                    pressState.value(false)
+                    if (dragStarted) dragCancelState.value?.invoke()
+                }
             }
         }
-    }
 }
 
 @Composable
@@ -1094,8 +1165,11 @@ private fun AlphabetRail(
                 ) {
                     Text(
                         text = letter,
-                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
-                        fontWeight = if (isActive || isCurrent) FontWeight.Bold else FontWeight.Normal,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            letterSpacing = 0.sp,
+                            fontSize = 10.5.sp,
+                        ),
+                        fontWeight = if (isActive || isCurrent) FontWeight.Bold else FontWeight.Medium,
                         color = when {
                             isActive -> ZuppColors.OnAccent
                             isCurrent -> ZuppColors.Accent
