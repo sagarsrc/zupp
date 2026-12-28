@@ -949,22 +949,34 @@ internal fun FolderPreview(
                 modifier = Modifier.size(size * 0.48f),
             )
         } else {
-            val mini = 10.dp
-            val gap = 2.dp
+            // Showcase the actual count: 1 app gets one big icon, 2 apps get two halves,
+            // 3–4 fill a 2×2, 5–6 a 2×3, and only 7–9 fall back to a compact 3×3 grid.
+            val cols = when (apps.size) {
+                1 -> 1
+                2, 3, 4, 5, 6 -> 2
+                else -> 3
+            }
+            val inner = size - 12.dp
+            val gap = if (cols <= 2) (size * 0.045f) else (size * 0.03f)
+            var mini = (inner - gap * (cols - 1).toFloat()) / cols.toFloat()
+            if (apps.size == 1) mini *= 0.88f
+            val corner = (mini * 0.28f).coerceAtLeast(2.5.dp)
             Column(
                 verticalArrangement = Arrangement.spacedBy(gap),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                apps.chunked(3).forEach { rowApps ->
+                apps.chunked(cols).forEach { rowApps ->
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(gap),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         rowApps.forEach { app ->
-                            FolderPreviewIcon(app = app, themedIcons = themedIcons, size = mini, corner = 3.dp)
-                        }
-                        repeat(3 - rowApps.size) {
-                            Box(Modifier.size(mini))
+                            FolderPreviewIcon(
+                                app = app,
+                                themedIcons = themedIcons,
+                                size = mini,
+                                corner = corner,
+                            )
                         }
                     }
                 }
@@ -980,18 +992,23 @@ private fun FolderPreviewIcon(
     size: Dp,
     corner: Dp,
 ) {
+    val fallbackFontSize = (size.value * 0.4f).coerceIn(7f, 16f).sp
     Box(
         modifier = Modifier
             .size(size)
             .clip(RoundedCornerShape(corner)),
         contentAlignment = Alignment.Center,
     ) {
-        MiniAppIcon(app = app, themedIcons = themedIcons)
+        MiniAppIcon(app = app, themedIcons = themedIcons, fallbackFontSize = fallbackFontSize)
     }
 }
 
 @Composable
-private fun MiniAppIcon(app: AppInfo, themedIcons: Boolean) {
+private fun MiniAppIcon(
+    app: AppInfo,
+    themedIcons: Boolean,
+    fallbackFontSize: androidx.compose.ui.unit.TextUnit = 8.sp,
+) {
     val mono = app.iconMonochrome
     val icon = app.icon
     when {
@@ -1016,7 +1033,7 @@ private fun MiniAppIcon(app: AppInfo, themedIcons: Boolean) {
         ) {
             Text(
                 text = firstLetter(app.label),
-                fontSize = 8.sp,
+                fontSize = fallbackFontSize,
                 fontWeight = FontWeight.SemiBold,
                 color = ZuppColors.Text,
                 maxLines = 1,

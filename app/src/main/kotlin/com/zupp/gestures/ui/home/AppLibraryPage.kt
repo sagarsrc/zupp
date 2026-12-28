@@ -1065,17 +1065,27 @@ private fun GroupCard(
                 contentPadding = PaddingValues(11.dp),
                 shape = RoundedCornerShape(22.dp),
             ) {
+                val previewApps = group.apps.take(3)
+                val previewSize = when (previewApps.size) {
+                    1 -> 34.dp
+                    2 -> 31.dp
+                    else -> 28.dp
+                }
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    group.apps.take(3).forEach { app ->
-                        Box(modifier = Modifier.size(28.dp).clip(RoundedCornerShape(9.dp))) {
+                    previewApps.forEach { app ->
+                        Box(
+                            modifier = Modifier
+                                .size(previewSize)
+                                .clip(RoundedCornerShape(previewSize * 0.32f)),
+                        ) {
                             MiniAppIcon(app = app, themedIcons = themedIcons)
                         }
                     }
-                    if (group.apps.isEmpty()) {
+                    if (previewApps.isEmpty()) {
                         Box(
                             modifier = Modifier.size(28.dp).clip(RoundedCornerShape(9.dp)).background(ZuppColors.PanelHi),
                             contentAlignment = Alignment.Center,

@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.zupp.gestures.data.WallpaperWashTone
 import com.zupp.gestures.ui.theme.ZuppColors
 
 /**
@@ -65,28 +66,34 @@ fun ZuppBackground(
     wallpaper: Boolean = false,
     solidBlack: Boolean = false,
     wallpaperScrim: Float? = null,
+    wallpaperTone: WallpaperWashTone = WallpaperWashTone.AUTO,
     content: @Composable BoxScope.() -> Unit,
 ) {
     if (wallpaperScrim != null) {
-        // Window behind is transparent, showing the real Android wallpaper. Draw a theme-aware
-        // scrim (deep black on dark, frosted cream on light) plus soft top/bottom veils so status
-        // bar chrome and the dock stay legible while the wallpaper remains visible in the middle.
+        // Window behind is transparent, showing the real Android wallpaper. The wash opacity
+        // comes straight from the user's slider (0 = untouched wallpaper). Wash colour follows
+        // the selected tone: AUTO = cream in light / charcoal in dark, or a fixed tone.
         val light = !ZuppColors.darkSurfaces
-        val base = if (light) Color(0xFFEFECE4) else Color(0xFF05060A)
-        val raw = wallpaperScrim.coerceIn(0f, 1f)
-        // Light mode keeps more of the wallpaper's own colour instead of veiling it white;
-        // only the top/bottom bands get extra tint so header text and dock stay legible.
-        val alpha = if (light) (0.24f + raw * 0.42f).coerceIn(0f, 0.90f) else raw
+        val base = when (wallpaperTone) {
+            WallpaperWashTone.AUTO -> if (light) Color(0xFFEFECE4) else Color(0xFF05060A)
+            WallpaperWashTone.CREAM -> Color(0xFFEFECE4)
+            WallpaperWashTone.CHARCOAL -> Color(0xFF05060A)
+        }
+        val alpha = wallpaperScrim.coerceIn(0f, 1f)
+        if (alpha <= 0.001f) {
+            Box(modifier = modifier.fillMaxSize(), content = content)
+            return
+        }
         Box(
             modifier = modifier
                 .fillMaxSize()
                 .background(base.copy(alpha = alpha))
                 .background(
                     Brush.verticalGradient(
-                        0f to base.copy(alpha = if (light) 0.34f else 0.42f),
+                        0f to base.copy(alpha = alpha * 0.45f),
                         0.24f to Color.Transparent,
                         0.74f to Color.Transparent,
-                        1f to base.copy(alpha = if (light) 0.40f else 0.5f),
+                        1f to base.copy(alpha = alpha * 0.55f),
                     )
                 ),
             content = content,

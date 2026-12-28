@@ -265,6 +265,7 @@ fun AppRoot(settings: SettingsRepository) {
     val notificationDots by settings.notificationDots.collectAsStateWithLifecycle()
     val wallpaperEnabled by settings.wallpaperEnabled.collectAsStateWithLifecycle()
     val wallpaperDim by settings.wallpaperDim.collectAsStateWithLifecycle()
+    val wallpaperWashTone by settings.wallpaperWashTone.collectAsStateWithLifecycle()
     val labelShadowStrength by settings.labelShadowStrength.collectAsStateWithLifecycle()
     val logoOnlyHome by settings.logoOnlyHome.collectAsStateWithLifecycle()
     val appThemeMode by settings.appThemeMode.collectAsStateWithLifecycle()
@@ -940,6 +941,7 @@ fun AppRoot(settings: SettingsRepository) {
             ZuppBackground(
                 solidBlack = !wallpaperEnabled,
                 wallpaperScrim = if (wallpaperEnabled) WallpaperBackdrop.coerceDim(wallpaperDim) else null,
+                wallpaperTone = wallpaperWashTone,
             ) {}
         }
         when {
@@ -1372,9 +1374,11 @@ fun AppRoot(settings: SettingsRepository) {
             WallpaperSheet(
                 wallpaperEnabled = wallpaperEnabled,
                 wallpaperDim = wallpaperDim,
+                wallpaperTone = wallpaperWashTone,
                 labelShadowStrength = labelShadowStrength,
                 onWallpaperEnabledChange = settings::setWallpaperEnabled,
                 onWallpaperDimChange = settings::setWallpaperDim,
+                onWallpaperToneChange = settings::setWallpaperWashTone,
                 onLabelShadowStrengthChange = settings::setLabelShadowStrength,
                 onDismiss = { showWallpaperSheet = false },
             )

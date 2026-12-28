@@ -1,7 +1,7 @@
 {
   "format": "zupp-backup",
   "version": 1,
-  "exportedAtMs": 1798446366025,
+  "exportedAtMs": 1798450101414,
   "data": {
     "binding_DOUBLE_TAP_SWIPE_UP": {
       "t": "s",
@@ -139,13 +139,17 @@
       "t": "s",
       "v": "builtin|OPEN_ZUPP_SEARCH"
     },
+    "wallpaper_wash_tone": {
+      "t": "s",
+      "v": "auto"
+    },
     "wallpaper_dim": {
       "t": "f",
       "v": 0.4038788676261902
     },
     "workspace_pages_v1": {
       "t": "s",
-      "v": "{\"cols\":4,\"rows\":6,\"pages\":[{\"id\":\"page-0\",\"cells\":[{\"t\":\"app\",\"pkg\":\"com.google.android.deskclock\",\"cls\":\"com.android.deskclock.DeskClock\"},{\"t\":\"app\",\"pkg\":\"com.google.android.apps.maps\",\"cls\":\"com.google.android.maps.MapsActivity\"},{\"t\":\"app\",\"pkg\":\"com.google.android.apps.photos\",\"cls\":\"com.google.android.apps.photos.home.HomeActivity\"},{\"t\":\"app\",\"pkg\":\"com.google.android.apps.nbu.files\",\"cls\":\"com.google.android.apps.nbu.files.home.HomeActivity\"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{\"t\":\"app\",\"pkg\":\"com.fitbit.FitbitMobile\",\"cls\":\"com.fitbit.HealthBrandedAlias\"},{\"t\":\"app\",\"pkg\":\"com.android.vending\",\"cls\":\"com.android.vending.AssetBrowserActivity\"},null,null]},{\"id\":\"page-852968f1\",\"cells\":[null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null]}]}"
+      "v": "{\"cols\":4,\"rows\":6,\"pages\":[{\"id\":\"page-0\",\"cells\":[{\"t\":\"app\",\"pkg\":\"com.google.android.deskclock\",\"cls\":\"com.android.deskclock.DeskClock\"},{\"t\":\"app\",\"pkg\":\"com.google.android.apps.maps\",\"cls\":\"com.google.android.maps.MapsActivity\"},{\"t\":\"app\",\"pkg\":\"com.google.android.apps.photos\",\"cls\":\"com.google.android.apps.photos.home.HomeActivity\"},{\"t\":\"app\",\"pkg\":\"com.google.android.apps.nbu.files\",\"cls\":\"com.google.android.apps.nbu.files.home.HomeActivity\"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{\"t\":\"app\",\"pkg\":\"com.android.vending\",\"cls\":\"com.android.vending.AssetBrowserActivity\"},{\"t\":\"app\",\"pkg\":\"com.fitbit.FitbitMobile\",\"cls\":\"com.fitbit.HealthBrandedAlias\"},null,null]}]}"
     }
   }
 }

@@ -26,6 +26,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.zupp.gestures.data.WallpaperBackdrop
+import com.zupp.gestures.data.WallpaperWashTone
+import com.zupp.gestures.ui.components.ZuppChip
 import com.zupp.gestures.ui.theme.ZuppColors
 import kotlin.math.roundToInt
 
@@ -35,9 +37,11 @@ import kotlin.math.roundToInt
 fun WallpaperSheet(
     wallpaperEnabled: Boolean,
     wallpaperDim: Float,
+    wallpaperTone: WallpaperWashTone,
     labelShadowStrength: Float,
     onWallpaperEnabledChange: (Boolean) -> Unit,
     onWallpaperDimChange: (Float) -> Unit,
+    onWallpaperToneChange: (WallpaperWashTone) -> Unit,
     onLabelShadowStrengthChange: (Float) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -112,9 +116,10 @@ fun WallpaperSheet(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
             ) {
                 Text(
-                    text = "Wallpaper dimness",
+                    text = "Wallpaper wash",
                     style = MaterialTheme.typography.titleMedium,
                     color = ZuppColors.Text,
                     modifier = Modifier.weight(1f),
@@ -124,6 +129,11 @@ fun WallpaperSheet(
                     style = MaterialTheme.typography.labelLarge,
                     color = ZuppColors.Accent,
                 )
+                ZuppChip(
+                    text = "Clear",
+                    primary = dim <= 0.001f,
+                    onClick = { onWallpaperDimChange(0f) },
+                )
             }
             Slider(
                 value = dim,
@@ -132,13 +142,48 @@ fun WallpaperSheet(
                 colors = zuppSliderColors(),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .semantics { contentDescription = "Wallpaper dimness slider" },
+                    .semantics { contentDescription = "Wallpaper wash slider" },
             )
             Text(
-                text = "0% is full wallpaper · 90% is nearly black",
+                text = "0% shows your full wallpaper · 90% nearly hides it",
                 style = MaterialTheme.typography.bodySmall,
                 color = ZuppColors.Muted,
             )
+
+            Spacer(Modifier.height(14.dp))
+
+            Text(
+                text = "Wash colour",
+                style = MaterialTheme.typography.titleMedium,
+                color = ZuppColors.Text,
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = "Tint laid over the wallpaper when wash is above 0%",
+                style = MaterialTheme.typography.bodySmall,
+                color = ZuppColors.Muted,
+            )
+            Spacer(Modifier.height(8.dp))
+            Row(
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                WallpaperToneChip(
+                    label = "Auto",
+                    selected = wallpaperTone == WallpaperWashTone.AUTO,
+                    onClick = { onWallpaperToneChange(WallpaperWashTone.AUTO) },
+                )
+                WallpaperToneChip(
+                    label = "Cream",
+                    selected = wallpaperTone == WallpaperWashTone.CREAM,
+                    onClick = { onWallpaperToneChange(WallpaperWashTone.CREAM) },
+                )
+                WallpaperToneChip(
+                    label = "Dark",
+                    selected = wallpaperTone == WallpaperWashTone.CHARCOAL,
+                    onClick = { onWallpaperToneChange(WallpaperWashTone.CHARCOAL) },
+                )
+            }
 
             Spacer(Modifier.height(14.dp))
 
@@ -175,6 +220,15 @@ fun WallpaperSheet(
             )
         }
     }
+}
+
+@Composable
+private fun WallpaperToneChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    ZuppChip(text = label, primary = selected, onClick = onClick)
 }
 
 @Composable

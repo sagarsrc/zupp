@@ -24,6 +24,7 @@ class SettingsRepository private constructor(context: Context) {
     private val mutableNotificationDots: MutableStateFlow<Boolean>
     private val mutableWallpaperEnabled: MutableStateFlow<Boolean>
     private val mutableWallpaperDim: MutableStateFlow<Float>
+    private val mutableWallpaperWashTone: MutableStateFlow<WallpaperWashTone>
     private val mutableLabelShadowStrength: MutableStateFlow<Float>
     private val mutableLogoOnlyHome: MutableStateFlow<Boolean>
     private val mutableAppThemeMode: MutableStateFlow<SystemThemeMode>
@@ -155,6 +156,9 @@ class SettingsRepository private constructor(context: Context) {
         mutableWallpaperDim = MutableStateFlow(
             (saved[WALLPAPER_DIM] as? Number)?.toFloat()?.let { WallpaperBackdrop.coerceDim(it) } ?: 0.4f,
         )
+        mutableWallpaperWashTone = MutableStateFlow(
+            WallpaperWashTone.fromPref(saved[WALLPAPER_WASH_TONE] as? String),
+        )
         mutableLabelShadowStrength = MutableStateFlow(
             (saved[LABEL_SHADOW_STRENGTH] as? Number)?.toFloat()?.let { WallpaperBackdrop.shadowAlpha(it) } ?: 0.8f,
         )
@@ -164,6 +168,7 @@ class SettingsRepository private constructor(context: Context) {
         if (
             saved[WALLPAPER_ENABLED] !is Boolean ||
             saved[WALLPAPER_DIM] !is Number ||
+            saved[WALLPAPER_WASH_TONE] !is String ||
             saved[LABEL_SHADOW_STRENGTH] !is Number ||
             saved[LOGO_ONLY_HOME] !is Boolean ||
             saved[APP_THEME_MODE] !is String ||
@@ -175,6 +180,7 @@ class SettingsRepository private constructor(context: Context) {
             persist {
                 putBoolean(WALLPAPER_ENABLED, mutableWallpaperEnabled.value)
                 putFloat(WALLPAPER_DIM, mutableWallpaperDim.value)
+                putString(WALLPAPER_WASH_TONE, mutableWallpaperWashTone.value.prefValue)
                 putFloat(LABEL_SHADOW_STRENGTH, mutableLabelShadowStrength.value)
                 putBoolean(LOGO_ONLY_HOME, mutableLogoOnlyHome.value)
                 putString(APP_THEME_MODE, mutableAppThemeMode.value.prefValue)
@@ -197,6 +203,7 @@ class SettingsRepository private constructor(context: Context) {
     val notificationDots: StateFlow<Boolean> = mutableNotificationDots.asStateFlow()
     val wallpaperEnabled: StateFlow<Boolean> = mutableWallpaperEnabled.asStateFlow()
     val wallpaperDim: StateFlow<Float> = mutableWallpaperDim.asStateFlow()
+    val wallpaperWashTone: StateFlow<WallpaperWashTone> = mutableWallpaperWashTone.asStateFlow()
     val labelShadowStrength: StateFlow<Float> = mutableLabelShadowStrength.asStateFlow()
     val logoOnlyHome: StateFlow<Boolean> = mutableLogoOnlyHome.asStateFlow()
     val appThemeMode: StateFlow<SystemThemeMode> = mutableAppThemeMode.asStateFlow()
@@ -367,6 +374,12 @@ class SettingsRepository private constructor(context: Context) {
     }
 
     @Synchronized
+    fun setWallpaperWashTone(tone: WallpaperWashTone) {
+        persist { putString(WALLPAPER_WASH_TONE, tone.prefValue) }
+        mutableWallpaperWashTone.value = tone
+    }
+
+    @Synchronized
     fun setLabelShadowStrength(value: Float) {
         val coerced = WallpaperBackdrop.shadowAlpha(value)
         persist { putFloat(LABEL_SHADOW_STRENGTH, coerced) }
@@ -404,6 +417,7 @@ class SettingsRepository private constructor(context: Context) {
         private const val NOTIFICATION_DOTS = "notification_dots"
         private const val WALLPAPER_ENABLED = "wallpaper_enabled"
         private const val WALLPAPER_DIM = "wallpaper_dim"
+        private const val WALLPAPER_WASH_TONE = "wallpaper_wash_tone"
         private const val LABEL_SHADOW_STRENGTH = "label_shadow_strength"
         private const val LOGO_ONLY_HOME = "logo_only_home"
         private const val APP_THEME_MODE = "app_theme_mode"

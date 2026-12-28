@@ -29,6 +29,18 @@ enum class AccentPreference(val prefValue: String) {
     }
 }
 
+/** Tint colour laid over the real wallpaper behind Home (opacity is the wallpaper wash slider). */
+enum class WallpaperWashTone(val prefValue: String) {
+    AUTO("auto"), // cream in light theme, deep charcoal in dark theme
+    CREAM("cream"),
+    CHARCOAL("charcoal");
+
+    companion object {
+        fun fromPref(value: String?): WallpaperWashTone =
+            entries.firstOrNull { it.prefValue == value } ?: AUTO
+    }
+}
+
 enum class ThemedIconsPreference(val prefValue: String) {
     SYSTEM("system"),
     ON("on"),

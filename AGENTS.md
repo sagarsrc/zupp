@@ -100,12 +100,16 @@ How to save it (run on the release build installed on the connected Pixel 10 ove
 ./scripts/save-config.sh --serial <serial>  # explicit adb serial (never commit serial/IP)
 ```
 
-The script drives the official `Settings → Backup & restore → Save configuration` export
-(`ConfigBackup.exportTo`) via UI automation — exports the **entire `zupp_prefs`** (gesture bindings,
-workspace pages/folders, dock, groups/sections, wallpaper/logo/icon appearance toggles & sliders,
-app usage, recents, query memory — all types incl. `Float` are supported by `ConfigBackupCodec`).
-It writes `configs/latest.json` + `configs/archive/zupp-<versionName>.json`, removes only its own
-temporary export from phone Downloads, and refuses files containing IPv4 addresses or serials.
+The script invokes Zupp's shell-only config export API: it sends the broadcast
+`com.zupp.gestures.action.EXPORT_CONFIG` to `ConfigExportReceiver` (manifest-protected by
+`android.permission.DUMP`, which adb shell holds), which runs `ConfigBackup.encode` and writes the
+same typed JSON to `/sdcard/Android/data/com.zupp.gestures/files/zupp-config-export.json`; the
+script then `adb pull`s, validates and deletes that file — no UI automation or root required.
+Exports the **entire `zupp_prefs`** (gesture bindings, workspace pages/folders, dock,
+groups/sections, wallpaper/logo/icon appearance toggles & sliders, app usage, recents, query
+memory — all types incl. `Float` are supported by `ConfigBackupCodec`). It writes
+`configs/latest.json` + `configs/archive/zupp-<versionName>.json`, cleans only its own temporary
+export on the phone, and refuses files containing IPv4 addresses or serials.
 Review with `git diff configs/` and `git add configs/` **before** `git commit` and `git tag`.
 
 To restore a saved repo snapshot onto a device: push it to `/sdcard/Download/` (`adb push
