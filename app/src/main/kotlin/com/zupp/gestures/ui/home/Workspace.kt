@@ -140,6 +140,7 @@ fun Workspace(
     labelShadowStrength: Float = 0.8f,
     logoOnlyHome: Boolean = false,
     modifier: Modifier = Modifier,
+    dropRegistry: HomeDropRegistry? = null,
 ) {
     val dragState = remember { mutableStateOf<DragState?>(null) }
     val cellBounds = remember { mutableStateMapOf<String, Rect>() }
@@ -287,6 +288,7 @@ fun Workspace(
                                     .onGloballyPositioned { coords ->
                                         val r = coords.boundsInRoot()
                                         if (cellBounds[key] != r) cellBounds[key] = r
+                                        dropRegistry?.update(page.id, index, r)
                                     }
                                     .then(
                                         if (hovered == index) {
@@ -846,6 +848,11 @@ internal fun WorkspaceIcon(
     showBadge: Boolean = false,
     modifier: Modifier = Modifier,
     size: Dp = 52.dp,
+    tintColor: Color = ZuppColors.Text,
+    fallbackBackground: Color = ZuppColors.PanelHi,
+    fallbackTextColor: Color = ZuppColors.Text,
+    badgeColor: Color = ZuppColors.Accent,
+    badgeBorderColor: Color = ZuppColors.Ink,
 ) {
     Box(modifier = modifier.size(size)) {
         Box(
@@ -857,12 +864,12 @@ internal fun WorkspaceIcon(
             val mono = app?.iconMonochrome
             val icon = app?.icon
             when {
-                app == null -> LetterFallback(label)
+                app == null -> LetterFallback(label, fallbackBackground, fallbackTextColor)
                 themedIcons && mono != null -> Image(
                     bitmap = mono,
                     contentDescription = null,
                     contentScale = ContentScale.Crop,
-                    colorFilter = ColorFilter.tint(ZuppColors.Text),
+                    colorFilter = ColorFilter.tint(tintColor),
                     modifier = Modifier.fillMaxSize(),
                 )
                 icon != null -> Image(
@@ -871,7 +878,7 @@ internal fun WorkspaceIcon(
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
-                else -> LetterFallback(label)
+                else -> LetterFallback(label, fallbackBackground, fallbackTextColor)
             }
         }
         if (showBadge && badge > 1) {
@@ -881,26 +888,30 @@ internal fun WorkspaceIcon(
                     .offset(x = 2.dp, y = (-2).dp)
                     .size(9.dp)
                     .clip(CircleShape)
-                    .background(ZuppColors.Accent)
-                    .border(1.5.dp, ZuppColors.Ink, CircleShape),
+                    .background(badgeColor)
+                    .border(1.5.dp, badgeBorderColor, CircleShape),
             )
         }
     }
 }
 
 @Composable
-private fun LetterFallback(label: String) {
+private fun LetterFallback(
+    label: String,
+    background: Color = ZuppColors.PanelHi,
+    textColor: Color = ZuppColors.Text,
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(ZuppColors.PanelHi),
+            .background(background),
         contentAlignment = Alignment.Center,
     ) {
         Text(
             text = firstLetter(label),
             style = MaterialTheme.typography.titleLarge,
             fontWeight = FontWeight.SemiBold,
-            color = ZuppColors.Text,
+            color = textColor,
             maxLines = 1,
         )
     }
@@ -924,12 +935,12 @@ internal fun FolderPreview(
         modifier = modifier
             .size(size)
             .clip(RoundedCornerShape(18.dp))
-            .background(ZuppColors.PanelHi)
+            .background(ZuppColors.PanelHi.copy(alpha = 0.72f))
             .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(18.dp))
-            .padding(7.dp),
+            .padding(6.dp),
         contentAlignment = Alignment.Center,
     ) {
-        val apps = folder.apps.mapNotNull { appsByKey[it.key] }
+        val apps = folder.apps.mapNotNull { appsByKey[it.key] }.take(9)
         if (apps.isEmpty()) {
             Icon(
                 imageVector = Icons.Rounded.Folder,
@@ -938,37 +949,44 @@ internal fun FolderPreview(
                 modifier = Modifier.size(size * 0.48f),
             )
         } else {
-            val mini = 16.dp
+            val mini = 10.dp
+            val gap = 2.dp
             Column(
-                verticalArrangement = Arrangement.spacedBy(3.dp),
+                verticalArrangement = Arrangement.spacedBy(gap),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
-                repeat(2) { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        repeat(2) { col ->
-                            val idx = row * 2 + col
-                            val app = apps.getOrNull(idx)
-                            Box(
-                                modifier = Modifier
-                                    .size(mini)
-                                    .clip(RoundedCornerShape(5.dp)),
-                                contentAlignment = Alignment.Center,
-                            ) {
-                                if (app != null) {
-                                    MiniAppIcon(app = app, themedIcons = themedIcons)
-                                } else {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxSize()
-                                            .background(ZuppColors.Panel),
-                                    )
-                                }
-                            }
+                apps.chunked(3).forEach { rowApps ->
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(gap),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        rowApps.forEach { app ->
+                            FolderPreviewIcon(app = app, themedIcons = themedIcons, size = mini, corner = 3.dp)
+                        }
+                        repeat(3 - rowApps.size) {
+                            Box(Modifier.size(mini))
                         }
                     }
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun FolderPreviewIcon(
+    app: AppInfo,
+    themedIcons: Boolean,
+    size: Dp,
+    corner: Dp,
+) {
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(corner)),
+        contentAlignment = Alignment.Center,
+    ) {
+        MiniAppIcon(app = app, themedIcons = themedIcons)
     }
 }
 

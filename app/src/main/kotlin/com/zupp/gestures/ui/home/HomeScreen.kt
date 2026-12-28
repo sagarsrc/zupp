@@ -159,6 +159,7 @@ fun HomeScreen(
     logoOnlyHome: Boolean = false,
     onLogoOnlyHomeChange: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
+    dropRegistry: HomeDropRegistry? = null,
 ) {
     val homeLabelShadowAlpha = if (wallpaperEnabled) {
         WallpaperBackdrop.shadowAlpha(labelShadowStrength)
@@ -466,6 +467,7 @@ fun HomeScreen(
                                             labelShadowStrength = labelShadowStrength,
                                             logoOnlyHome = logoOnlyHome,
                                             modifier = Modifier.fillMaxSize(),
+                                            dropRegistry = dropRegistry,
                                         )
                                 }
                                 // Gear lives inside the Home pane slot so it slides with the pane.

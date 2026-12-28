@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.UUID
+import kotlin.math.abs
 
 /**
  * Persists the home-screen pages (apps + folders). The dock stays in [SettingsRepository]
@@ -279,6 +280,99 @@ class WorkspaceRepository private constructor(context: Context) {
         return removed
     }
 
+    /**
+     * Moves [ref] out of [folderId] onto the home grid, preferring the exact [cellIndex] on
+     * [pageId] so drag-out sticks to where it was dropped. Falls back to the nearest free cell
+     * on that page, then to any free cell / new page if the grid is full.
+     */
+    @Synchronized
+    fun moveFolderAppToHomeCell(
+        folderId: String,
+        ref: AppRef,
+        pageId: String?,
+        cellIndex: Int?,
+    ): Boolean {
+        val current = mutableState.value.normalized()
+        val folder = current.pages
+            .flatMap { it.cells }
+            .filterIsInstance<HomeItem.Folder>()
+            .firstOrNull { it.itemId == folderId } ?: return false
+        if (folder.apps.none { it.key == ref.key }) return false
+        val pages = current.pages.map { page ->
+            page.copy(
+                cells = page.cells.map { item ->
+                    when {
+                        item is HomeItem.Folder && item.itemId == folderId ->
+                            item.copy(apps = item.apps.filterNot { it.key == ref.key })
+                        item is HomeItem.App && item.ref.key == ref.key -> null
+                        item is HomeItem.Folder && item.apps.any { it.key == ref.key } ->
+                            item.copy(apps = item.apps.filterNot { it.key == ref.key })
+                        else -> item
+                    }
+                },
+            )
+        }.toMutableList()
+        val sourcePageIndex = pages.indexOfFirst { page ->
+            page.cells.any { it is HomeItem.Folder && it.itemId == folderId }
+        }
+        val targetIndex = pages.indexOfFirst { it.id == pageId }.let { idx ->
+            if (idx >= 0) idx else sourcePageIndex
+        }
+        var placed = false
+        if (targetIndex >= 0) {
+            val page = pages[targetIndex]
+            val occupied = occupiedCells(page.cells, current.cols, current.rows)
+            val exact = cellIndex?.takeIf {
+                it in page.cells.indices && it !in occupied && page.cells[it] == null
+            }
+            val anchor = exact ?: nearestFreeCell(page, current.cols, current.rows, occupied, cellIndex)
+            if (anchor >= 0) {
+                val cells = page.cells.toMutableList()
+                cells[anchor] = HomeItem.App(ref)
+                pages[targetIndex] = page.copy(cells = cells)
+                placed = true
+            }
+        }
+        if (!placed) {
+            for (index in pages.indices) {
+                val page = pages[index]
+                val cell = firstFreeCell(page, current.cols, current.rows)
+                if (cell >= 0) {
+                    val cells = page.cells.toMutableList()
+                    cells[cell] = HomeItem.App(ref)
+                    pages[index] = page.copy(cells = cells)
+                    placed = true
+                    break
+                }
+            }
+        }
+        if (!placed) {
+            val cells = MutableList<HomeItem?>(current.cellsPerPage) { null }
+            cells[0] = HomeItem.App(ref)
+            pages.add(HomePage(newPageId(), cells))
+            placed = true
+        }
+        persist(WorkspaceState(pages, current.cols, current.rows))
+        return placed
+    }
+
+    private fun nearestFreeCell(
+        page: HomePage,
+        cols: Int,
+        rows: Int,
+        occupied: Set<Int>,
+        targetIndex: Int?,
+    ): Int {
+        if (targetIndex == null) return firstFreeCell(page, cols, rows)
+        val targetRow = targetIndex / cols
+        val targetCol = targetIndex % cols
+        return page.cells.indices
+            .filter { it !in occupied && page.cells[it] == null }
+            .minByOrNull { index ->
+                abs(index / cols - targetRow) + abs(index % cols - targetCol)
+            } ?: -1
+    }
+
     /** Replaces the apps in the folder with [folderId], removing newly added refs from elsewhere on home. */
     @Synchronized
     fun setFolderApps(folderId: String, apps: List<AppRef>): Boolean {
@@ -418,9 +512,10 @@ class WorkspaceRepository private constructor(context: Context) {
     }
 
     private fun persist(next: WorkspaceState) {
-        mutableState.value = next
+        val normalized = next.normalized()
+        mutableState.value = normalized
         try {
-            preferences?.edit()?.putString(KEY_WORKSPACE, WorkspaceCodec.encode(next))?.apply()
+            preferences?.edit()?.putString(KEY_WORKSPACE, WorkspaceCodec.encode(normalized))?.apply()
         } catch (error: RuntimeException) {
             Log.w(TAG, "Could not save workspace", error)
         }

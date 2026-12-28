@@ -101,7 +101,22 @@ data class WorkspaceState(
                 while (!seen.add(candidate)) { candidate = "$base-${n++}" }
                 candidate
             }
-            page.normalized(count).copy(id = id)
+            val normalizedPage = page.normalized(count)
+            normalizedPage.copy(
+                id = id,
+                cells = normalizedPage.cells.map { cell ->
+                    if (cell is HomeItem.Folder) {
+                        val apps = cell.apps.distinctBy { it.key }
+                        when (apps.size) {
+                            0 -> null
+                            1 -> HomeItem.App(apps.first())
+                            else -> cell.copy(apps = apps)
+                        }
+                    } else {
+                        cell
+                    }
+                },
+            )
         }
         return WorkspaceState(unique, safeCols, safeRows)
     }

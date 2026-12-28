@@ -88,6 +88,7 @@ fun AppContextMenu(
     onAddToHome: ((AppInfo) -> Unit)? = null,
     onAddToFolder: ((AppInfo) -> Unit)? = null,
     onRemoveFromHome: ((AppInfo) -> Unit)? = null,
+    onRemoveFromFolder: ((AppInfo) -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -148,6 +149,16 @@ fun AppContextMenu(
             ZuppDivider()
             Spacer(Modifier.height(6.dp))
 
+            if (onRemoveFromFolder != null) {
+                MenuRow(
+                    icon = Icons.Rounded.RemoveCircleOutline,
+                    label = "Remove from folder",
+                    onClick = {
+                        onDismiss()
+                        onRemoveFromFolder(app)
+                    },
+                )
+            }
             if (onRemoveFromHome != null) {
                 MenuRow(
                     icon = Icons.Rounded.RemoveCircleOutline,

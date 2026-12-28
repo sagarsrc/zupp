@@ -117,6 +117,7 @@ import com.zupp.gestures.ui.components.ZuppBackground
 import com.zupp.gestures.ui.drawer.AppDrawer
 import com.zupp.gestures.ui.home.AppContextMenu
 import com.zupp.gestures.ui.home.FolderSheet
+import com.zupp.gestures.ui.home.HomeDropRegistry
 import com.zupp.gestures.ui.home.HomeMenuSheet
 import com.zupp.gestures.ui.home.PaneAppPickerSheet
 import com.zupp.gestures.ui.home.WidgetPickerSheet
@@ -298,6 +299,7 @@ fun AppRoot(settings: SettingsRepository) {
     var contextMenuApp by remember { mutableStateOf<AppInfo?>(null) }
     var addToFolderApp by remember { mutableStateOf<AppInfo?>(null) }
     var openFolder by remember { mutableStateOf<OpenFolder?>(null) }
+    val homeDropRegistry = remember { HomeDropRegistry() }
     val folderChoices = remember(workspace.pages) {
         workspace.pages.flatMapIndexed { index, page ->
             page.cells.filterIsInstance<HomeItem.Folder>().map { folder ->
@@ -1136,6 +1138,7 @@ fun AppRoot(settings: SettingsRepository) {
                     labelShadowStrength = labelShadowStrength,
                     logoOnlyHome = logoOnlyHome,
                     onLogoOnlyHomeChange = { settings.setLogoOnlyHome(it) },
+                    dropRegistry = homeDropRegistry,
                 )
             }
         }
@@ -1145,6 +1148,9 @@ fun AppRoot(settings: SettingsRepository) {
         val folderPage = folderRef?.let { ref -> workspace.pages.firstOrNull { it.id == ref.pageId } }
         val folderItem = folderRef?.let { ref ->
             folderPage?.cells?.firstOrNull { it is HomeItem.Folder && it.itemId == ref.folderId } as? HomeItem.Folder
+        }
+        LaunchedEffect(folderRef, folderItem) {
+            if (folderRef != null && folderItem == null) openFolder = null
         }
         if (!hideHomeContent && folderRef != null && folderPage != null && folderItem != null) {
             FolderSheet(
@@ -1162,6 +1168,20 @@ fun AppRoot(settings: SettingsRepository) {
                 onIconSwipe = { gesture, _ -> executeGesture(gesture) },
                 onChangeApps = { refs ->
                     workspaceRepository.setFolderApps(folderRef.folderId, refs)
+                },
+                dropCellBounds = { position -> homeDropRegistry.boundsAt(position) },
+                onMoveAppToHome = { ref, dropPosition ->
+                    val target = homeDropRegistry.targetAt(dropPosition)
+                    val moved = workspaceRepository.moveFolderAppToHomeCell(
+                        folderId = folderRef.folderId,
+                        ref = ref,
+                        pageId = target?.pageId ?: folderRef.pageId,
+                        cellIndex = target?.cellIndex,
+                    )
+                    val label = appsByKey[ref.key]?.label?.takeIf { it.isNotBlank() } ?: ref.packageName
+                    if (moved) {
+                        notify("$label moved to Home")
+                    }
                 },
                 onRename = { name ->
                     val updated = workspace.pages.map { page ->
@@ -1381,6 +1401,10 @@ fun AppRoot(settings: SettingsRepository) {
         // App long-press menu (from home, dock, folder, drawer or search).
         val menuApp = contextMenuApp
         if (menuApp != null) {
+            // A visible workspace folder is modal, so underlying tiles can't open this menu.
+            val menuFolder = folderItem?.takeIf { folder ->
+                !hideHomeContent && folder.apps.any { it.key == menuApp.key }
+            }
             AppContextMenu(
                 app = menuApp,
                 onDismiss = { contextMenuApp = null },
@@ -1414,7 +1438,15 @@ fun AppRoot(settings: SettingsRepository) {
                 } else {
                     null
                 },
-                onRemoveFromHome = if (workspaceRepository.isAppOnHome(menuApp.ref)) {
+                onRemoveFromFolder = menuFolder?.let { folder ->
+                    { app ->
+                        workspaceRepository.setFolderApps(
+                            folder.itemId,
+                            folder.apps.filterNot { it.key == app.key },
+                        )
+                    }
+                },
+                onRemoveFromHome = if (menuFolder == null && workspaceRepository.isAppOnHome(menuApp.ref)) {
                     { app ->
                         contextMenuApp = null
                         if (workspaceRepository.removeAppFromHome(app.ref)) {
