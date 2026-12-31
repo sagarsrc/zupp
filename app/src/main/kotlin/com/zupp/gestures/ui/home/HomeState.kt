@@ -6,6 +6,8 @@ import com.zupp.gestures.data.AppInfo
 
 data class HomeState(
     val dockApps: List<AppInfo> = emptyList(),
+    /** Canonical pinned package order (may include an app temporarily unresolved). */
+    val dockPackages: List<String> = emptyList(),
     val dockVisible: Boolean = true,
     val hapticsEnabled: Boolean = true,
     /** Derived from the current bindings, e.g. "Swipe up → Open app drawer · Pinch in → Open Zupp settings". */

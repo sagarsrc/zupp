@@ -518,23 +518,54 @@ class WorkspaceRepository private constructor(context: Context) {
 
     /** Adds a widget to [pageIndex] if a [spanX]×[spanY] slot is free. */
     @Synchronized
-    fun addWidget(pageIndex: Int, appWidgetId: Int, spanX: Int = 2, spanY: Int = 2): Boolean {
+    fun addWidget(pageIndex: Int, appWidgetId: Int, spanX: Int = 2, spanY: Int = 2): Boolean =
+        placeWidget(pageIndex, appWidgetId, spanX, spanY) >= 0
+
+    /**
+     * Adds a widget at its preferred [pageIndex] when a [spanX]×[spanY] slot is free there,
+     * otherwise on the next page with room, otherwise on a new last page. Returns the zero-based
+     * page index it landed on, or -1 when it could not be placed (e.g. spans exceed the grid).
+     */
+    @Synchronized
+    fun placeWidget(
+        pageIndex: Int,
+        appWidgetId: Int,
+        spanX: Int = 2,
+        spanY: Int = 2,
+    ): Int {
         val current = mutableState.value.normalized()
+        if (spanX !in 1..current.cols || spanY !in 1..current.rows) return -1
         val pages = current.pages.toMutableList()
-        val idx = pageIndex.coerceIn(0, pages.size - 1)
-        val page = pages[idx]
-        val anchor = findWidgetAnchor(page.cells, current.cols, current.rows, spanX, spanY)
-            ?: return false
-        val cells = page.cells.toMutableList()
-        cells[anchor] = HomeItem.Widget(
+        val preferred = pageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0))
+        val order = buildList {
+            add(preferred)
+            for (i in pages.indices) if (i != preferred) add(i)
+        }
+        for (idx in order) {
+            val page = pages[idx]
+            val anchor = findWidgetAnchor(page.cells, current.cols, current.rows, spanX, spanY)
+                ?: continue
+            val cells = page.cells.toMutableList()
+            cells[anchor] = HomeItem.Widget(
+                itemId = "widget:$appWidgetId",
+                appWidgetId = appWidgetId,
+                spanX = spanX,
+                spanY = spanY,
+            )
+            pages[idx] = page.copy(cells = cells)
+            persist(WorkspaceState(pages, current.cols, current.rows))
+            return idx
+        }
+        val cells = MutableList<HomeItem?>(current.cellsPerPage) { null }
+        cells[0] = HomeItem.Widget(
             itemId = "widget:$appWidgetId",
             appWidgetId = appWidgetId,
             spanX = spanX,
             spanY = spanY,
         )
-        pages[idx] = page.copy(cells = cells)
+        pages.add(HomePage(newPageId(), cells))
         persist(WorkspaceState(pages, current.cols, current.rows))
-        return true
+        return pages.lastIndex
     }
 
     /** Removes a widget from every page; returns true when it was present. */

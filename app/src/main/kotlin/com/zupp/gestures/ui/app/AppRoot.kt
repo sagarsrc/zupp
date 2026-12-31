@@ -103,6 +103,7 @@ import com.zupp.gestures.data.AccentPreference
 import com.zupp.gestures.data.AppInfo
 import com.zupp.gestures.data.AppearanceResolver
 import com.zupp.gestures.data.ConfigBackup
+import com.zupp.gestures.data.DockLayout
 import com.zupp.gestures.data.AppRepository
 import com.zupp.gestures.data.AppSectionRepository
 import com.zupp.gestures.data.HomeItem
@@ -457,13 +458,18 @@ fun AppRoot(settings: SettingsRepository) {
     }
 
     fun addBoundWidget(appWidgetId: Int, info: AppWidgetProviderInfo, pageIndex: Int) {
-        if (workspaceRepository.addWidget(pageIndex, appWidgetId, 2, 2)) {
+        val state = workspaceRepository.state.value
+        val (spanX, spanY) = widgetHost.defaultSpans(info, state.cols, state.rows)
+        widgetHost.updateSizeForSpans(appWidgetId, spanX, spanY, state.cols, state.rows)
+        val placedPage = workspaceRepository.placeWidget(pageIndex, appWidgetId, spanX, spanY)
+        if (placedPage >= 0) {
+            pane = placedPage + 1
             val label = runCatching { info.loadLabel(context.packageManager).toString() }
                 .getOrNull()?.takeIf { it.isNotBlank() }
             notify(if (label == null) "Widget added" else "$label added")
         } else {
             widgetHost.deleteId(appWidgetId)
-            notify("No free 2×2 space on this pane")
+            notify("Couldn't place widget: grid too small")
         }
     }
 
@@ -1074,6 +1080,7 @@ fun AppRoot(settings: SettingsRepository) {
                 HomeScreen(
                     state = HomeState(
                         dockApps = dockApps,
+                        dockPackages = dockPackages,
                         dockVisible = dockVisible,
                         hapticsEnabled = hapticsEnabled,
                         needsSetup = !isDefaultLauncher,
@@ -1139,6 +1146,7 @@ fun AppRoot(settings: SettingsRepository) {
                     onOpenApp = { app -> launchApp(app) },
                     onOpenDrawer = { openDrawerOverlay() },
                     onEditDock = { showDockEditor = true },
+                    onDockPackagesChange = { settings.setDockPackages(it) },
                     onFixSetup = {
                         refreshPermissions()
                         PermissionChecker.requestDefaultLauncher(context)
@@ -1298,7 +1306,17 @@ fun AppRoot(settings: SettingsRepository) {
                         drawerDrag = null
                         drawerFadeOut = true
                         drawerOpen = false
-                        if (!workspaceRepository.isAppOnHome(app.ref)) {
+                        val dockSlot = homeDropRegistry.dockSlotAt(position)
+                        if (dockSlot != null) {
+                            val currentDock = latestDockPackages
+                                .filter { pkg -> apps.any { it.packageName == pkg } }
+                            val nextDock = DockLayout.dropNew(
+                                currentDock,
+                                app.packageName,
+                                dockSlot,
+                            )
+                            if (nextDock != currentDock) settings.setDockPackages(nextDock)
+                        } else if (!workspaceRepository.isAppOnHome(app.ref)) {
                             val target = homeDropRegistry.targetAt(position)
                             val placedPage = workspaceRepository.addAppToHomeCell(
                                 ref = app.ref,
@@ -1411,6 +1429,8 @@ fun AppRoot(settings: SettingsRepository) {
             val providers = remember(pickerPage) { widgetHost.installedProviders() }
             WidgetPickerSheet(
                 providers = providers,
+                gridCols = workspace.cols,
+                gridRows = workspace.rows,
                 onPick = { info ->
                     val target = pickerPage
                     widgetPickerPage = null
@@ -1611,7 +1631,9 @@ private fun DrawerDragOverlay(
 ) {
     val pos = position.value
     val density = LocalDensity.current
-    val highlight = registry.boundsAt(pos)
+    val dockSlot = registry.dockSlotAt(pos)
+    val highlight = if (dockSlot != null) registry.dockSlotBounds(dockSlot) else registry.boundsAt(pos)
+    val highlightCorner = if (dockSlot != null) 20.dp else 22.dp
     Box(Modifier.fillMaxSize()) {
         if (highlight != null) {
             Box(
@@ -1621,9 +1643,9 @@ private fun DrawerDragOverlay(
                         width = with(density) { highlight.width.toDp() },
                         height = with(density) { highlight.height.toDp() },
                     )
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(highlightCorner))
                     .background(ZuppColors.Accent.copy(alpha = 0.16f))
-                    .border(1.5.dp, ZuppColors.Accent.copy(alpha = 0.75f), RoundedCornerShape(22.dp)),
+                    .border(1.5.dp, ZuppColors.Accent.copy(alpha = 0.75f), RoundedCornerShape(highlightCorner)),
             )
         }
         Box(
@@ -1677,7 +1699,7 @@ private fun DrawerDragOverlay(
                 .padding(horizontal = 14.dp, vertical = 8.dp),
         ) {
             Text(
-                text = "Drop on Home to add",
+                text = if (dockSlot != null) "Drop on dock to pin" else "Drop on Home to add",
                 style = MaterialTheme.typography.labelMedium,
                 color = ZuppColors.Text,
             )

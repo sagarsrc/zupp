@@ -43,6 +43,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Settings
@@ -50,10 +52,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
@@ -67,13 +72,19 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.LayoutCoordinates
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.CustomAccessibilityAction
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -92,6 +103,7 @@ import com.zupp.gestures.core.gesture.GestureView
 import com.zupp.gestures.R
 import com.zupp.gestures.core.model.GestureId
 import com.zupp.gestures.data.AppInfo
+import com.zupp.gestures.data.DockLayout
 import com.zupp.gestures.data.HomeItem
 import com.zupp.gestures.data.HomePage
 import com.zupp.gestures.data.WallpaperBackdrop
@@ -106,6 +118,8 @@ import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.roundToInt
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Job
 
@@ -150,6 +164,7 @@ fun HomeScreen(
     onOpenApp: (AppInfo) -> Unit,
     onOpenDrawer: () -> Unit,
     onEditDock: () -> Unit,
+    onDockPackagesChange: (List<String>) -> Unit = {},
     onFixSetup: () -> Unit,
     onFixAccessibility: () -> Unit,
     onIconSwipe: (GestureId, AppInfo) -> Unit,
@@ -178,6 +193,180 @@ fun HomeScreen(
     var libraryEditMode by remember { mutableStateOf(false) }
     var librarySearchActive by remember { mutableStateOf(false) }
     var groupsSearchRequest by remember { mutableStateOf(0) }
+    val workspaceDrag = remember { mutableStateOf<WorkspaceDrag?>(null) }
+    val dockDrag = remember { mutableStateOf<DockDrag?>(null) }
+    val homeRootCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val workspaceRemoveBounds = remember { mutableStateMapOf<String, Rect>() }
+    val stripCoordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val rootView = LocalView.current
+    val screenDensity = LocalDensity.current.density
+
+    fun targetCellAtPointer(pointer: Offset): Int? {
+        val coords = stripCoordsRef[0] ?: return null
+        val local = pointer - coords.positionInRoot()
+        val gridLeft = 16f * screenDensity
+        val gridTop = 68f * screenDensity
+        val gridW = coords.size.width - 32f * screenDensity
+        val gridH = coords.size.height - 74f * screenDensity
+        if (gridW <= 0f || gridH <= 0f) return null
+        val x = local.x - gridLeft
+        val y = local.y - gridTop
+        if (x < 0f || y < 0f || x > gridW || y > gridH) return null
+        val gap = 4f * screenDensity
+        val cellW = (gridW - gap * (gridCols - 1)) / gridCols
+        val cellH = (gridH - gap * (gridRows - 1)) / gridRows
+        val col = (x / (cellW + gap)).toInt().coerceIn(0, gridCols - 1)
+        val row = (y / (cellH + gap)).toInt().coerceIn(0, gridRows - 1)
+        return row * gridCols + col
+    }
+
+    fun applyWorkspaceDrop() {
+        val drag = workspaceDrag.value ?: return
+        workspaceDrag.value = null
+        val currentPages = pages
+        val sourcePage = currentPages.firstOrNull { it.id == drag.pageId } ?: return
+        val srcIndex = drag.sourceIndex
+        val dragged = sourcePage.cells.getOrNull(srcIndex) ?: return
+        val pointer = drag.pointer
+        if (workspaceRemoveBounds["remove"]?.contains(pointer) == true) {
+            if (dragged is HomeItem.Widget) {
+                onRemoveWidget(dragged)
+                return
+            }
+            val newPages = currentPages.map { p ->
+                if (p.id != sourcePage.id) p
+                else {
+                    val cells = p.cells.toMutableList()
+                    if (srcIndex in cells.indices) cells[srcIndex] = null
+                    p.copy(cells = cells)
+                }
+            }
+            if (newPages != currentPages) onWorkspaceChange(newPages)
+            return
+        }
+        val dockSlot = dropRegistry?.dockSlotAt(pointer)
+        if (dockSlot != null) {
+            if (dragged is HomeItem.App) {
+                val currentDock = state.dockPackages.ifEmpty {
+                    state.dockApps.map { it.packageName }
+                }.filter { pkg -> state.dockApps.any { it.packageName == pkg } }
+                val nextDock = DockLayout.dropNew(
+                    currentDock,
+                    dragged.ref.packageName,
+                    dockSlot,
+                )
+                if (nextDock != currentDock) onDockPackagesChange(nextDock)
+                val newPages = currentPages.map { p ->
+                    if (p.id != sourcePage.id) p
+                    else {
+                        val cells = p.cells.toMutableList()
+                        if (srcIndex in cells.indices) cells[srcIndex] = null
+                        p.copy(cells = cells)
+                    }
+                }
+                if (newPages != currentPages) onWorkspaceChange(newPages)
+            }
+            return
+        }
+        val targetPageIndex = (pane - 1).coerceIn(0, (currentPages.size - 1).coerceAtLeast(0))
+        val targetPage = currentPages.getOrNull(targetPageIndex) ?: return
+        val pointerCell = targetCellAtPointer(pointer) ?: return
+        val samePage = targetPage.id == sourcePage.id
+        if (dragged is HomeItem.Widget) {
+            val spanX = dragged.spanXClamped.coerceIn(1, gridCols)
+            val spanY = dragged.spanYClamped.coerceIn(1, gridRows)
+            val pointerCol = pointerCell % gridCols
+            val pointerRow = pointerCell / gridCols
+            val anchorCol = (pointerCol - drag.grabCellX).coerceIn(0, gridCols - spanX)
+            val anchorRow = (pointerRow - drag.grabCellY).coerceIn(0, gridRows - spanY)
+            val anchor = anchorRow * gridCols + anchorCol
+            if (samePage && anchor == srcIndex) return
+            if (!targetPage.areaFreeForWidget(
+                    anchor,
+                    spanX,
+                    spanY,
+                    gridCols,
+                    gridRows,
+                    ignoreItemId = if (samePage) dragged.itemId else null,
+                )
+            ) {
+                return
+            }
+            val newPages = currentPages.mapIndexed { idx, p ->
+                if (p.id == sourcePage.id) {
+                    val cells = p.cells.toMutableList()
+                    cells[srcIndex] = null
+                    if (idx == targetPageIndex) cells[anchor] = dragged
+                    p.copy(cells = cells)
+                } else if (idx == targetPageIndex) {
+                    val cells = p.cells.toMutableList()
+                    cells[anchor] = dragged
+                    p.copy(cells = cells)
+                } else {
+                    p
+                }
+            }
+            if (newPages != currentPages) onWorkspaceChange(newPages)
+            return
+        }
+        if (!samePage) {
+            val occupied = targetPage.widgetOccupiedCells(gridCols, gridRows)
+            if (pointerCell in occupied || targetPage.cells.getOrNull(pointerCell) != null) return
+            val newPages = currentPages.mapIndexed { idx, p ->
+                when {
+                    idx == targetPageIndex -> {
+                        val cells = p.cells.toMutableList()
+                        cells[pointerCell] = dragged
+                        p.copy(cells = cells)
+                    }
+                    p.id == sourcePage.id -> {
+                        val cells = p.cells.toMutableList()
+                        cells[srcIndex] = null
+                        p.copy(cells = cells)
+                    }
+                    else -> p
+                }
+            }
+            if (newPages != currentPages) onWorkspaceChange(newPages)
+            return
+        }
+        if (pointerCell == srcIndex) return
+        val occupied = sourcePage.widgetOccupiedCells(gridCols, gridRows)
+        if (pointerCell in occupied) return
+        val target = sourcePage.cells.getOrNull(pointerCell)
+        val newCells = sourcePage.cells.toMutableList()
+        when {
+            target == null -> {
+                newCells[pointerCell] = dragged
+                newCells[srcIndex] = null
+            }
+            dragged is HomeItem.App && target is HomeItem.App -> {
+                val folder = HomeItem.Folder(
+                    itemId = "folder-${randomToken()}",
+                    name = "Folder",
+                    apps = listOf(target.ref, dragged.ref),
+                )
+                newCells[pointerCell] = folder
+                newCells[srcIndex] = null
+            }
+            dragged is HomeItem.App && target is HomeItem.Folder -> {
+                val already = target.apps.any { it.key == dragged.ref.key }
+                newCells[pointerCell] =
+                    if (already) target else target.copy(apps = target.apps + dragged.ref)
+                newCells[srcIndex] = null
+            }
+            dragged is HomeItem.Folder && (target is HomeItem.App || target is HomeItem.Folder) -> {
+                newCells[pointerCell] = dragged
+                newCells[srcIndex] = target
+            }
+            else -> return
+        }
+        val newPages = currentPages.map { p ->
+            if (p.id == sourcePage.id) p.copy(cells = newCells.toList()) else p
+        }
+        if (newPages != currentPages) onWorkspaceChange(newPages)
+    }
+
     // Icon/folder up-swipes are extra bindings; when one is bound, leave upward swipes to them.
     val extraUpSwipeBound = state.boundGestures.containsKey(GestureId.ICON_SWIPE_UP) ||
         state.boundGestures.containsKey(GestureId.FOLDER_SWIPE)
@@ -213,7 +402,9 @@ fun HomeScreen(
     }
 
     Box(
-        modifier.fillMaxSize().homeGestureLayer(
+        modifier.fillMaxSize()
+            .onGloballyPositioned { homeRootCoords[0] = it }
+            .homeGestureLayer(
             pane = pane,
             allowGroupSwipeDown = !libraryEditMode && !librarySearchActive,
             allowHomeSwipeDown = !homeEditMode && !librarySearchActive && !extraDownSwipeBound,
@@ -273,7 +464,11 @@ fun HomeScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             BoxWithConstraints(
-                modifier = Modifier.weight(1f).fillMaxWidth().clipToBounds(),
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .clipToBounds()
+                    .onGloballyPositioned { stripCoordsRef[0] = it },
             ) {
                 val density = LocalDensity.current
                 val scope = rememberCoroutineScope()
@@ -452,7 +647,7 @@ fun HomeScreen(
                                             pageIndex = pageIndex,
                                             gridCols = gridCols,
                                             gridRows = gridRows,
-                                            editMode = homeEditMode && pane == pageIndex + 1,
+                                            editMode = homeEditMode,
                                             onExitEdit = onExitHomeEdit,
                                             onEnterEdit = onEnterHomeEdit,
                                             onPageIndexChange = {},
@@ -465,6 +660,8 @@ fun HomeScreen(
                                             onWorkspaceChange = onWorkspaceChange,
                                             onOpenFolder = onOpenFolder,
                                             onRemoveWidget = onRemoveWidget,
+                                            dragState = workspaceDrag,
+                                            onDropDrag = { applyWorkspaceDrop() },
                                             wallpaperEnabled = wallpaperEnabled,
                                             labelShadowStrength = labelShadowStrength,
                                             logoOnlyHome = logoOnlyHome,
@@ -499,12 +696,12 @@ fun HomeScreen(
                                         }
                                         Spacer(Modifier.height(8.dp))
                                         Text(
-                                            text = "Drag to arrange · × removes",
+                                            text = "Drag to move · drag corners to resize · × removes · drag dock icons too",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = ZuppColors.Muted,
                                             textAlign = TextAlign.End,
-                                            maxLines = 1,
-                                            modifier = Modifier.width(200.dp),
+                                            maxLines = 2,
+                                            modifier = Modifier.width(230.dp),
                                         )
                                     }
                                 }
@@ -513,6 +710,71 @@ fun HomeScreen(
                         }
                     }
                 }
+            // Edge hover switches between Home panes while dragging an item.
+            val edgeConsumed = remember { mutableStateOf(false) }
+            LaunchedEffect(pane, pages.size) {
+                val edgePx = 48f * screenDensity
+                snapshotFlow {
+                    val pointer = workspaceDrag.value?.pointer ?: return@snapshotFlow 0
+                    val rootWidth = rootView.width.toFloat().coerceAtLeast(1f)
+                    when {
+                        pointer.x < edgePx && pane > 1 -> -1
+                        pointer.x > rootWidth - edgePx && pane < pages.size -> 1
+                        else -> 0
+                    }
+                }
+                    .distinctUntilChanged()
+                    .collectLatest { dir ->
+                        if (dir == 0) {
+                            edgeConsumed.value = false
+                            return@collectLatest
+                        }
+                        if (edgeConsumed.value) return@collectLatest
+                        delay(320)
+                        if (workspaceDrag.value != null) {
+                            edgeConsumed.value = true
+                            onPaneChange((pane + dir).coerceIn(1, pages.size))
+                        }
+                    }
+            }
+
+            WorkspaceDragOverlay(
+                dragState = workspaceDrag,
+                removeBounds = workspaceRemoveBounds,
+                originProvider = { stripCoordsRef[0]?.positionInRoot() ?: Offset.Zero },
+                stripWidthPx = widthPx,
+                stripHeightPx = constraints.maxHeight.toFloat(),
+                gridCols = gridCols,
+                gridRows = gridRows,
+                targetAllowed = { drag, anchor, spanX, spanY ->
+                    val currentPages = pages
+                    val pageIndex = (pane - 1).coerceIn(0, (currentPages.size - 1).coerceAtLeast(0))
+                    val page = currentPages.getOrNull(pageIndex)
+                    if (page == null) {
+                        false
+                    } else if (drag.item is HomeItem.Widget) {
+                        page.areaFreeForWidget(
+                            anchor,
+                            spanX,
+                            spanY,
+                            gridCols,
+                            gridRows,
+                            ignoreItemId = if (page.id == drag.pageId) drag.item.itemId else null,
+                        )
+                    } else if (page.id == drag.pageId) {
+                        !page.widgetOccupiedCells(gridCols, gridRows).containsKey(anchor)
+                    } else {
+                        !page.widgetOccupiedCells(gridCols, gridRows).containsKey(anchor) &&
+                            page.cells.getOrNull(anchor) == null
+                    }
+                },
+                appsByKey = appsByKey,
+                themedIcons = state.themedIcons,
+                wallpaperEnabled = wallpaperEnabled,
+                labelShadowStrength = labelShadowStrength,
+                logoOnlyHome = logoOnlyHome,
+            )
+
             }
 
             // Bottom chrome (indicator + quick-launch dock) is shared by Groups and Home panes.
@@ -542,14 +804,88 @@ fun HomeScreen(
                     Spacer(Modifier.height(2.dp))
                     if (state.dockVisible) {
                         HomeDock(
-                            state,
-                            onOpenApp,
-                            onEditDock,
-                            onIconSwipe,
+                            state = state,
+                            onOpenApp = onOpenApp,
+                            onEditDock = onEditDock,
+                            onIconSwipe = onIconSwipe,
                             onLongPress = onEnterHomeEdit,
                             labelShadowAlpha = homeLabelShadowAlpha,
                             showLabel = !logoOnlyHome,
                             wallpaperEnabled = wallpaperEnabled,
+                            editMode = homeEditMode,
+                            dropRegistry = dropRegistry,
+                            workspaceDrag = workspaceDrag,
+                            onDockPackagesChange = onDockPackagesChange,
+                            dockDrag = dockDrag.value,
+                            onDockDragStart = { app, pointer ->
+                                val currentDock = state.dockPackages.ifEmpty {
+                                    state.dockApps.map { it.packageName }
+                                }.filter { pkg -> state.dockApps.any { it.packageName == pkg } }
+                                val fromIndex = currentDock.indexOf(app.packageName).coerceAtLeast(0)
+                                dockDrag.value = DockDrag(
+                                    app = app,
+                                    fromIndex = fromIndex,
+                                    pointer = pointer,
+                                    hoverSlot = dropRegistry?.dockSlotAt(pointer) ?: fromIndex,
+                                    overDock = dropRegistry?.dockSlotAt(pointer) != null,
+                                )
+                            },
+                            onDockDragMove = { pointer ->
+                                val cur = dockDrag.value ?: return@HomeDock
+                                val slot = dropRegistry?.dockSlotAt(pointer)
+                                dockDrag.value = cur.copy(
+                                    pointer = pointer,
+                                    hoverSlot = slot ?: cur.hoverSlot,
+                                    overDock = slot != null,
+                                )
+                            },
+                            onDockDragEnd = { pointer ->
+                                val drag = dockDrag.value ?: return@HomeDock
+                                dockDrag.value = null
+                                val currentDock = state.dockPackages.ifEmpty {
+                                    state.dockApps.map { it.packageName }
+                                }.filter { pkg -> state.dockApps.any { it.packageName == pkg } }
+                                val slot = dropRegistry?.dockSlotAt(pointer)
+                                val next = if (slot != null) {
+                                    DockLayout.moveToSlot(currentDock, drag.app.packageName, slot)
+                                } else {
+                                    // Dropped outside the dock: move onto a free Home cell when
+                                    // released there, then unpin it from the dock.
+                                    val cell = if (pane in 1..pages.size) {
+                                        targetCellAtPointer(pointer)
+                                    } else {
+                                        null
+                                    }
+                                    if (cell != null) {
+                                        val pageIndex = (pane - 1).coerceIn(
+                                            0,
+                                            (pages.size - 1).coerceAtLeast(0),
+                                        )
+                                        val page = pages.getOrNull(pageIndex)
+                                        val occupied = page?.widgetOccupiedCells(gridCols, gridRows)
+                                        val free = page != null &&
+                                            occupied?.containsKey(cell) != true &&
+                                            page.cells.getOrNull(cell) == null
+                                        val alreadyOnHome = pages.any { p ->
+                                            p.cells.any { it is HomeItem.App && it.ref == drag.app.ref }
+                                        }
+                                        if (free && !alreadyOnHome) {
+                                            val updated = pages.mapIndexed { idx, p ->
+                                                if (idx != pageIndex) p
+                                                else {
+                                                    val cells = p.cells.toMutableList()
+                                                    cells[cell] = HomeItem.App(drag.app.ref)
+                                                    p.copy(cells = cells)
+                                                }
+                                            }
+                                            onWorkspaceChange(updated)
+                                        }
+                                    }
+                                    DockLayout.remove(currentDock, drag.app.packageName)
+                                }
+                                if (next != currentDock) onDockPackagesChange(next)
+                            },
+                            onDockDragCancel = { dockDrag.value = null },
                         )
                     } else {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -585,8 +921,22 @@ fun HomeScreen(
                 }
             }
 
+            DockDragOverlay(
+                dragState = dockDrag,
+                originProvider = { homeRootCoords[0]?.positionInRoot() ?: Offset.Zero },
+                themedIcons = state.themedIcons,
+            )
         }
 }
+
+/** Floating icon + removal hint while dragging a dock icon. */
+private data class DockDrag(
+    val app: AppInfo,
+    val fromIndex: Int,
+    val pointer: Offset,
+    val hoverSlot: Int,
+    val overDock: Boolean,
+)
 
 /** Plain drag bookkeeping for the pane strip (never read during composition). */
 private class StripDragState {
@@ -822,8 +1172,7 @@ private fun HomeClockBlock(
     }
 }
 
-/** Quick-launch dock: only app icons (no Apps folder logo); swipe up on Home opens the drawer. */
-/** Quick-launch dock: a frosted capsule with up to four app icons; swipe up opens the drawer. */
+/** Quick-launch dock: a frosted capsule with a fixed row of four app slots. */
 @Composable
 private fun HomeDock(
     state: HomeState,
@@ -834,7 +1183,38 @@ private fun HomeDock(
     labelShadowAlpha: Float = 0f,
     showLabel: Boolean = true,
     wallpaperEnabled: Boolean = false,
+    editMode: Boolean = false,
+    dropRegistry: HomeDropRegistry? = null,
+    workspaceDrag: State<WorkspaceDrag?>? = null,
+    onDockPackagesChange: (List<String>) -> Unit = {},
+    dockDrag: DockDrag? = null,
+    onDockDragStart: (AppInfo, Offset) -> Unit = { _, _ -> },
+    onDockDragMove: (Offset) -> Unit = {},
+    onDockDragEnd: (Offset) -> Unit = {},
+    onDockDragCancel: () -> Unit = {},
 ) {
+    val density = LocalDensity.current
+    val appsByPackage = remember(state.dockApps) {
+        state.dockApps.associateBy { it.packageName }
+    }
+    val canonicalPackages = remember(state.dockPackages, state.dockApps) {
+        val raw = state.dockPackages.ifEmpty { state.dockApps.map { it.packageName } }
+        raw.filter { appsByPackage.containsKey(it) }.distinct().take(DockLayout.MAX_APPS)
+    }
+    // Keep the live order stable while a finger is down: the tile's pointerInput node must
+    // stay mounted until release. The target slot highlights and the order commits on drop.
+    val shownPackages = canonicalPackages
+    val workspaceHoverSlot = workspaceDrag?.value
+        ?.takeIf { it.item is HomeItem.App }
+        ?.let { drag -> dropRegistry?.dockSlotAt(drag.pointer) }
+    val highlightSlot = when {
+        dockDrag != null && dockDrag.overDock -> dockDrag.hoverSlot
+        workspaceHoverSlot != null -> workspaceHoverSlot
+        else -> null
+    }
+    DisposableEffect(dropRegistry) {
+        onDispose { dropRegistry?.clearDock() }
+    }
     BoxWithConstraints(
         modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
         contentAlignment = Alignment.TopCenter,
@@ -849,6 +1229,10 @@ private fun HomeDock(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .onGloballyPositioned { coords ->
+                    val margin = with(density) { 12.dp.toPx() }
+                    dropRegistry?.updateDockBounds(coords.boundsInRoot().inflate(margin))
+                }
                 .then(
                     if (wallpaperEnabled) {
                         Modifier
@@ -865,32 +1249,182 @@ private fun HomeDock(
                 ),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            state.dockApps.take(4).forEach { app ->
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    AppTile(
-                        app = app,
-                        onTap = { onOpenApp(app) },
-                        onSwipe = { onIconSwipe(it, app) },
-                        onLongPress = onLongPress,
-                        hapticsEnabled = state.hapticsEnabled,
-                        tileSize = tileSize,
-                        themedIcons = state.themedIcons,
-                        showBadge = state.showBadges && (state.badges[app.packageName] ?: 0) > 0,
-                        labelShadowAlpha = labelShadowAlpha,
-                        showLabel = showLabel,
-                    )
+            for (slot in 0 until DockLayout.MAX_APPS) {
+                val pkg = shownPackages.getOrNull(slot)
+                val app = pkg?.let { appsByPackage[it] }
+                val isDraggingTile = dockDrag != null && app != null &&
+                    app.packageName == dockDrag.app.packageName
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .onGloballyPositioned { coords ->
+                            dropRegistry?.updateDockSlot(slot, coords.boundsInRoot())
+                        },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (highlightSlot == slot) {
+                        Box(
+                            modifier = Modifier
+                                .size(tileSize + 12.dp)
+                                .clip(RoundedCornerShape(20.dp))
+                                .background(ZuppColors.Accent.copy(alpha = 0.12f))
+                                .border(
+                                    1.5.dp,
+                                    ZuppColors.Accent.copy(alpha = 0.65f),
+                                    RoundedCornerShape(20.dp),
+                                ),
+                        )
+                    }
+                    when {
+                        app != null -> {
+                            Box(
+                                modifier = Modifier.graphicsLayer {
+                                    alpha = if (isDraggingTile) 0.25f else 1f
+                                },
+                            ) {
+                                AppTile(
+                                    app = app,
+                                    onTap = { onOpenApp(app) },
+                                    onSwipe = { onIconSwipe(it, app) },
+                                    onLongPress = onLongPress,
+                                    hapticsEnabled = state.hapticsEnabled,
+                                    tileSize = tileSize,
+                                    themedIcons = state.themedIcons,
+                                    showBadge = state.showBadges &&
+                                        (state.badges[app.packageName] ?: 0) > 0,
+                                    labelShadowAlpha = labelShadowAlpha,
+                                    showLabel = showLabel,
+                                    dragKey = app.packageName,
+                                    onDragStart = { pointer -> onDockDragStart(app, pointer) },
+                                    onDragMove = onDockDragMove,
+                                    onDragEnd = onDockDragEnd,
+                                    onDragCancel = onDockDragCancel,
+                                )
+                                if (editMode) {
+                                    RemoveDockBadge(
+                                        onClick = {
+                                            val next = DockLayout.remove(
+                                                canonicalPackages,
+                                                app.packageName,
+                                            )
+                                            if (next != canonicalPackages) {
+                                                onDockPackagesChange(next)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .align(Alignment.TopStart)
+                                            .offset(x = 2.dp, y = (-4).dp),
+                                    )
+                                }
+                            }
+                        }
+                        slot == shownPackages.size &&
+                            shownPackages.size < DockLayout.MAX_APPS -> {
+                            DockAddTile(
+                                label = if (canonicalPackages.isEmpty()) "Pin apps" else "Add",
+                                tileSize = tileSize,
+                                onClick = onEditDock,
+                                labelShadowAlpha = labelShadowAlpha,
+                            )
+                        }
+                    }
                 }
             }
-            if (state.dockApps.size < 4) {
-                Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.Center) {
-                    DockAddTile(
-                        label = if (state.dockApps.isEmpty()) "Pin apps" else "Add",
-                        tileSize = tileSize,
-                        onClick = onEditDock,
-                        labelShadowAlpha = labelShadowAlpha,
+        }
+    }
+}
+
+/** Small gray × badge shown on dock icons in Home edit mode. */
+@Composable
+private fun RemoveDockBadge(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .size(22.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF8E8E93))
+            .border(1.5.dp, ZuppColors.Ink, CircleShape)
+            .clickable(onClick = onClick)
+            .semantics {
+                role = Role.Button
+                contentDescription = "Remove from dock"
+            },
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Rounded.Close,
+            contentDescription = null,
+            tint = Color.White,
+            modifier = Modifier.size(12.dp),
+        )
+    }
+}
+
+/** Floating dock icon and removal hint drawn above Home while reordering the dock. */
+@Composable
+private fun DockDragOverlay(
+    dragState: State<DockDrag?>,
+    originProvider: () -> Offset,
+    themedIcons: Boolean,
+) {
+    val drag = dragState.value ?: return
+    val origin = originProvider()
+    val density = LocalDensity.current
+    val iconPx = with(density) { 58.dp.toPx() }
+    Box(Modifier.fillMaxSize()) {
+        if (!drag.overDock) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .systemBarsPadding()
+                    .padding(top = 10.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(ZuppColors.Panel)
+                    .border(1.dp, ZuppColors.Danger, RoundedCornerShape(50))
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = ZuppColors.Danger,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Drop on Home to move · release to remove",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = ZuppColors.Danger,
+                )
+            }
+        }
+        val local = drag.pointer - origin
+        Box(
+            modifier = Modifier
+                .offset {
+                    IntOffset(
+                        (local.x - iconPx / 2f).roundToInt(),
+                        (local.y - iconPx / 2f).roundToInt(),
                     )
                 }
-            }
+                .size(58.dp)
+                .graphicsLayer {
+                    scaleX = 1.08f
+                    scaleY = 1.08f
+                    shadowElevation = 16f
+                    alpha = 0.96f
+                }
+                .clip(RoundedCornerShape(16.dp)),
+            contentAlignment = Alignment.Center,
+        ) {
+            AppIconImage(
+                app = drag.app,
+                label = drag.app.label.ifBlank { drag.app.packageName },
+                themedIcons = themedIcons,
+                modifier = Modifier.fillMaxSize(),
+            )
         }
     }
 }

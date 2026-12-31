@@ -1,0 +1,155 @@
+{
+  "format": "zupp-backup",
+  "version": 1,
+  "exportedAtMs": 1798738081827,
+  "data": {
+    "binding_DOUBLE_TAP_SWIPE_UP": {
+      "t": "s",
+      "v": "app|com.whatsapp.w4b|com.whatsapp.Main|WhatsApp%C2%A0Business"
+    },
+    "workspace_home_clean_v1": {
+      "t": "b",
+      "v": true
+    },
+    "swipe_up_cleared_v1": {
+      "t": "b",
+      "v": true
+    },
+    "query_choice_memory_v1": {
+      "t": "s",
+      "v": "ai\tcom.airbnb.android%2Fcom.airbnb.android.feat.splashscreen.SplashScreenActivity\nair\tcom.airbnb.android%2Fcom.airbnb.android.feat.splashscreen.SplashScreenActivity\nam\tin.amazon.mShop.android.business.shopping%2Fcom.amazon.mShop.home.HomeActivity\nama\tin.amazon.mShop.android.business.shopping%2Fcom.amazon.mShop.home.HomeActivity\nbh\tin.org.npci.upiapp%2Fin.org.npci.upiapp.HomeActivity\nbit\tcom.x8bit.bitwarden%2Fcom.x8bit.bitwarden.MainActivity\nca\tcom.google.android.calendar%2Fcom.android.calendar.AllInOneActivity\ncal\tcom.truecaller%2Fcom.truecaller.ui.TruecallerInit\ncha\tcom.openai.chatgpt%2Fcom.openai.chatgpt.MainActivity\nchat\tcom.openai.chatgpt%2Fcom.openai.chatgpt.MainActivity\ndeca\tcom.evamall.evacustomer%2Fcom.evamall.evacustomer.MainActivity\ngoo\tcom.google.android.googlequicksearchbox%2Fcom.google.android.googlequicksearchbox.SearchActivity\ngpay\tcom.google.android.apps.nbu.paisa.user%2Fcom.google.nbu.paisa.flutter.gpay.app.LauncherActivity\nkite\tcom.zerodha.kite3%2Fcom.zerodha.kite3.MainActivity\nlich\torg.lichess.mobileV2%2Forg.lichess.mobileV2.MainActivity\nlink\tcom.linkedin.android%2Fcom.linkedin.android.authenticator.LaunchActivityDefault\nma\tcom.google.android.apps.maps%2Fcom.google.android.maps.MapsActivity\nmail\tcom.google.android.gm%2Fcom.google.android.gm.ConversationListActivityGmail\nmap\tcom.google.android.apps.maps%2Fcom.google.android.maps.MapsActivity\nn\tcom.netflix.mediaclient%2Fcom.netflix.mediaclient.ui.launch.UIWebViewActivity\nne\tcom.netflix.mediaclient%2Fcom.netflix.mediaclient.ui.launch.UIWebViewActivity\nop\tcom.opera.browser%2Fcom.opera.Opera\np\tcom.phonepe.app%2Fcom.phonepe.app.launch.core.main.ui.MainActivity\nphon\tcom.phonepe.app%2Fcom.phonepe.app.launch.core.main.ui.MainActivity\nphonep\tcom.phonepe.app%2Fcom.phonepe.app.launch.core.main.ui.MainActivity\nphoto\tcom.google.android.apps.photos%2Fcom.google.android.apps.photos.home.HomeActivity\nred\tcom.reddit.frontpage%2Flauncher.default\ns\tcom.snapchat.android%2Fcom.snapchat.android.LandingPageActivity\nsett\tcom.android.settings%2Fcom.android.settings.Settings\nsna\tcom.snapchat.android%2Fcom.snapchat.android.LandingPageActivity\nsp\tcom.Splitwise.SplitwiseMobile%2Fcom.Splitwise.SplitwiseMobile.views.SplitwiseSplashScreen\nspl\tcom.Splitwise.SplitwiseMobile%2Fcom.Splitwise.SplitwiseMobile.views.SplitwiseSplashScreen\nspo\tcom.spotify.music%2Fcom.spotify.music.MainActivity\nstar\tcom.starbucks.in%2Fcom.tsb.app.home.presentation.view.activity.HomeActivity\nsw\tin.swiggy.android%2Fin.swiggy.android.HomeIcon\nswi\tin.swiggy.android%2Fin.swiggy.android.HomeIcon\nx\tcom.twitter.android%2Fcom.x.android.main.MainActivity\nyon\tcom.sbi.lotusintouch%2Fcom.sbi.lotusintouch.MainActivity\nzom\tcom.application.zomato%2Fcom.application.zomato.gold"
+    },
+    "app_section_order_v1": {
+      "t": "s",
+      "v": "Food=in.swiggy.android|com.grofers.customerapp|com.Dominos|com.starbucks.in|in.swiggy.android.toing|com.zeptoconsumerapp|com.application.zomato\nTravel=com.rapido.passenger|com.google.android.apps.maps|com.airbnb.android|com.booking|org.digiyatra.org|in.redbus.android|com.ubercab\nAgents=sh.paseo|com.openai.chatgpt|com.anthropic.claude|com.google.android.apps.bard|ai.granola|com.moonshot.kimichat|com.tailscale.ipn|com.server.auditor.ssh.client\nEntertainment=com.netflix.mediaclient|com.spotify.music|com.audible.application|com.google.android.apps.photosgo|com.google.android.videos|in.startv.hotstar|com.google.android.apps.photos|com.amazon.avod.thirdpartyclient|org.videolan.vlc\nUtilities=com.brave.browser|net.aliasvault.app|com.authy.authy|com.x8bit.bitwarden|com.google.android.calculator|com.google.android.GoogleCamera|com.android.chrome|com.google.android.deskclock|com.google.android.contacts|com.android.vending|com.google.android.apps.chromecast.app|com.google.android.apps.weather|com.google.android.apps.recorder|com.android.settings|com.google.android.apps.translate\nSocial=com.instagram.android|com.linkedin.android|com.snapchat.android|com.twitter.android"
+    },
+    "dock_packages": {
+      "t": "s",
+      "v": "com.google.android.dialer\ncom.google.android.apps.messaging\ncom.google.android.googlequicksearchbox\ncom.google.android.GoogleCamera"
+    },
+    "logo_only_home": {
+      "t": "b",
+      "v": true
+    },
+    "app_section_overrides_v1": {
+      "t": "s",
+      "v": "com.github.android=Agents\ncom.Slack=Communication\ncom.google.android.gm=Communication\ncom.microsoft.office.outlook=Communication\ncom.brave.browser=Utilities\ncom.reddit.frontpage=__none__"
+    },
+    "themed_icons": {
+      "t": "b",
+      "v": false
+    },
+    "dock_stock_seeded_v1": {
+      "t": "b",
+      "v": true
+    },
+    "swipe_up_drawer_v2": {
+      "t": "b",
+      "v": true
+    },
+    "binding_DOUBLE_TAP_SWIPE_DOWN": {
+      "t": "s",
+      "v": "app|com.whatsapp|com.whatsapp.Main|WhatsApp"
+    },
+    "accent_mode": {
+      "t": "s",
+      "v": "system"
+    },
+    "app_theme_mode": {
+      "t": "s",
+      "v": "system"
+    },
+    "onboarding_complete": {
+      "t": "b",
+      "v": true
+    },
+    "binding_DOUBLE_TAP": {
+      "t": "s",
+      "v": "builtin|LOCK_SCREEN"
+    },
+    "binding_TWO_FINGER_SWIPE_DOWN": {
+      "t": "s",
+      "v": "builtin|EXPAND_QUICK_SETTINGS"
+    },
+    "wallpaper_enabled": {
+      "t": "b",
+      "v": true
+    },
+    "drawer_scrim": {
+      "t": "f",
+      "v": -1
+    },
+    "binding_ROTATE_CLOCKWISE": {
+      "t": "s",
+      "v": "app|com.Slack|slack.app.HomeActivity|Slack"
+    },
+    "binding_SWIPE_UP": {
+      "t": "s",
+      "v": "builtin|OPEN_APP_DRAWER"
+    },
+    "swipe_down_search_v1": {
+      "t": "b",
+      "v": true
+    },
+    "app_usage_v1": {
+      "t": "s",
+      "v": "in.org.npci.upiapp/in.org.npci.upiapp.HomeActivity\t8\t1798631025102\ncom.google.android.apps.nbu.paisa.user/com.google.nbu.paisa.flutter.gpay.app.LauncherActivity\t2\t1798704816963\ncom.google.android.keep/com.google.android.keep.activities.BrowseActivity\t4\t1798346528517\ncom.phonepe.app/com.phonepe.app.launch.core.main.ui.MainActivity\t27\t1798717720269\ncom.google.android.calendar/com.android.calendar.AllInOneActivity\t4\t1798555174695\ncom.rapido.passenger/com.rapido.passenger.CloneDefaultAlias\t3\t1798163558659\nsh.paseo/sh.paseo.MainActivity\t83\t1798554137335\ncom.instagram.android/com.instagram.android.activity.MainTabActivity\t249\t1798737993964\ncom.snapchat.android/com.snapchat.android.LandingPageActivity\t50\t1798723793447\ncom.google.android.apps.maps/com.google.android.maps.MapsActivity\t31\t1798705094898\ncom.android.settings/com.android.settings.Settings\t6\t1798733770587\nin.swiggy.android/in.swiggy.android.HomeIcon\t14\t1798638083021\ncom.openai.chatgpt/com.openai.chatgpt.MainActivity\t30\t1798720583069\ncom.google.android.apps.nbu.files/com.google.android.apps.nbu.files.home.HomeActivity\t4\t1798395357951\ncom.android.vending/com.android.vending.AssetBrowserActivity\t7\t1798520463713\ncom.netflix.mediaclient/com.netflix.mediaclient.ui.launch.UIWebViewActivity\t23\t1798730985298\ncom.google.android.apps.photos/com.google.android.apps.photos.home.HomeActivity\t12\t1798733566898\ncom.github.android/com.github.android.main.MainActivity\t1\t1797819056784\ncom.google.android.dialer/com.google.android.dialer.extensions.GoogleDialtactsActivity\t69\t1798735964678\ncom.whatsapp.w4b/com.whatsapp.Main\t5\t1798444508477\ncom.google.android.apps.messaging/com.google.android.apps.messaging.ui.ConversationListActivity\t4\t1798596295671\ncom.spotify.music/com.spotify.music.MainActivity\t18\t1798699108367\ncom.android.chrome/com.google.android.apps.chrome.Main\t44\t1798724091230\ncom.brave.browser/com.google.android.apps.chrome.Main\t3\t1797842716954\ncom.x8bit.bitwarden/com.x8bit.bitwarden.MainActivity\t3\t1798468526641\ncom.twitter.android/com.x.android.main.MainActivity\t26\t1798713052757\ncom.google.android.GoogleCamera/com.android.camera.CameraLauncher\t67\t1798621665386\ncom.Slack/slack.app.HomeActivity\t5\t1798348446313\ncom.authy.authy/com.authy.authy.activities.InitializationActivity\t2\t1798076444122\ncom.google.android.deskclock/com.android.deskclock.DeskClock\t3\t1798282259318\ncom.fitbit.FitbitMobile/com.fitbit.HealthBrandedAlias\t21\t1798697011300\ncom.reddit.frontpage/launcher.default\t3\t1798551106488\ncom.hdfcbank.android.now/com.hdfcbank.android.now.launcher_41cf6fca43d944f0d836ecaaae18dee1bb3e1bfba101fcc59764bc1b35526221\t4\t1798168279884\ncom.opera.browser/com.opera.Opera\t3\t1798551126967\ncom.airbnb.android/com.airbnb.android.feat.splashscreen.SplashScreenActivity\t11\t1798722935829\ncom.grofers.customerapp/com.grofers.customerapp.CHRISTMAS\t1\t1798132807147\ncom.zeptoconsumerapp/com.zeptoconsumerapp.MainActivity\t1\t1798132810243\ncom.google.android.gm/com.google.android.gm.ConversationListActivityGmail\t10\t1798721954670\ncom.whereismytrain.android/com.whereismytrain.view.activities.MainPagerActivity\t3\t1798177513846\ncom.application.zomato/com.application.zomato.gold\t6\t1798436530350\ncom.google.android.apps.photosgo/com.google.android.apps.photosgo.home.HomeActivity\t6\t1798733230695\ncom.Splitwise.SplitwiseMobile/com.Splitwise.SplitwiseMobile.views.SplitwiseSplashScreen\t7\t1798705267546\ncom.myairtelapp/com.myairtelapp.home.views.activities.SplashScreenActivityAlias\t1\t1798281743839\norg.zwanoo.android.speedtest/com.ookla.mobile4.screens.main.MainActivity\t2\t1798372248491\nin.amazon.mShop.android.business.shopping/com.amazon.mShop.home.HomeActivity\t6\t1798621616975\norg.lichess.mobileV2/org.lichess.mobileV2.MainActivity\t3\t1798475731034\ncom.server.auditor.ssh.client/com.server.auditor.ssh.client.navigation.MainActivity\t1\t1798372519170\ncom.mobond.mindicator/com.mobond.mindicator.SplashUI\t1\t1798374600968\ncom.rapido.passenger/com.rapido.passenger.ChristmasAlias\t1\t1798377184766\ncom.rapido.passenger/com.rapido.passenger.NewYearAlias\t3\t1798381555006\ncom.truecaller/com.truecaller.ui.TruecallerInit\t1\t1798395546120\ncom.sagarsrc.panel/com.sagarsrc.panel.MainActivity\t2\t1798400238371\ncom.starbucks.in/com.tsb.app.home.presentation.view.activity.HomeActivity\t1\t1798459226375\ncom.sbi.lotusintouch/com.sbi.lotusintouch.MainActivity\t2\t1798704824722\ncom.zerodha.kite3/com.zerodha.kite3.MainActivity\t3\t1798699976614\ncom.google.android.googlequicksearchbox/com.google.android.googlequicksearchbox.SearchActivity\t2\t1798729310376\ncom.evamall.evacustomer/com.evamall.evacustomer.MainActivity\t1\t1798637989183\ncom.linkedin.android/com.linkedin.android.authenticator.LaunchActivityDefault\t1\t1798655854588\ncom.whatsapp/com.whatsapp.Main\t2\t1798725968657"
+    },
+    "themed_icons_mode": {
+      "t": "s",
+      "v": "system"
+    },
+    "spotlight_scrim": {
+      "t": "f",
+      "v": -1
+    },
+    "label_shadow_strength": {
+      "t": "f",
+      "v": 0.800000011920929
+    },
+    "bindings_initialized": {
+      "t": "b",
+      "v": true
+    },
+    "binding_PINCH_IN": {
+      "t": "s",
+      "v": "builtin|OPEN_ZUPP_SETTINGS"
+    },
+    "wallpaper_colors": {
+      "t": "b",
+      "v": false
+    },
+    "binding_ROTATE_COUNTERCLOCKWISE": {
+      "t": "s",
+      "v": "app|sh.paseo|sh.paseo.MainActivity|Paseo"
+    },
+    "recent_app_keys": {
+      "t": "s",
+      "v": "com.instagram.android/com.instagram.android.activity.MainTabActivity\ncom.google.android.dialer/com.google.android.dialer.extensions.GoogleDialtactsActivity\ncom.android.settings/com.android.settings.Settings\ncom.google.android.apps.photos/com.google.android.apps.photos.home.HomeActivity\ncom.google.android.apps.photosgo/com.google.android.apps.photosgo.home.HomeActivity\ncom.netflix.mediaclient/com.netflix.mediaclient.ui.launch.UIWebViewActivity\ncom.google.android.googlequicksearchbox/com.google.android.googlequicksearchbox.SearchActivity\ncom.whatsapp/com.whatsapp.Main"
+    },
+    "binding_SWIPE_DOWN": {
+      "t": "s",
+      "v": "builtin|OPEN_ZUPP_SEARCH"
+    },
+    "rotation_seeded_v1": {
+      "t": "b",
+      "v": true
+    },
+    "binding_TWO_FINGER_SWIPE_UP": {
+      "t": "s",
+      "v": "builtin|OPEN_ZUPP_SEARCH"
+    },
+    "wallpaper_wash_tone": {
+      "t": "s",
+      "v": "auto"
+    },
+    "wallpaper_dim": {
+      "t": "f",
+      "v": 0
+    },
+    "workspace_pages_v1": {
+      "t": "s",
+      "v": "{\"cols\":4,\"rows\":6,\"pages\":[{\"id\":\"page-0\",\"cells\":[{\"t\":\"app\",\"pkg\":\"com.google.android.deskclock\",\"cls\":\"com.android.deskclock.DeskClock\"},{\"t\":\"app\",\"pkg\":\"com.google.android.apps.maps\",\"cls\":\"com.google.android.maps.MapsActivity\"},{\"t\":\"app\",\"pkg\":\"com.google.android.apps.photos\",\"cls\":\"com.google.android.apps.photos.home.HomeActivity\"},{\"t\":\"app\",\"pkg\":\"com.google.android.apps.nbu.files\",\"cls\":\"com.google.android.apps.nbu.files.home.HomeActivity\"},null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,{\"t\":\"app\",\"pkg\":\"com.android.vending\",\"cls\":\"com.android.vending.AssetBrowserActivity\"},{\"t\":\"app\",\"pkg\":\"com.fitbit.FitbitMobile\",\"cls\":\"com.fitbit.HealthBrandedAlias\"},null,null]}]}"
+    }
+  }
+}

@@ -478,7 +478,7 @@ fun SettingsScreen(
                                 )
                                 Spacer(Modifier.height(2.dp))
                                 Text(
-                                    text = "$dockCount of $MAX_DOCK_APPS pinned",
+                                    text = "$dockCount of $MAX_DOCK_APPS pinned · drag icons on Home or from the drawer",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = ZuppColors.Muted,
                                 )

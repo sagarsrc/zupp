@@ -67,7 +67,9 @@ internal fun Modifier.homeGestureLayer(
         val tapMaxDurationMs = 260L
         val doubleTapTimeoutMs = 320L
         // Movement after the long-press delay belongs to an icon/card drag, not a swipe.
-        val longPressGuardMs = 450L
+        // Keep this below the icon long-press threshold (340 ms dock, 400 ms workspace) so a
+        // vertical drag that starts right after haptic feedback is never stolen as a swipe.
+        val longPressGuardMs = 300L
 
         fun haptic() {
             if (!currentHaptics.value) return

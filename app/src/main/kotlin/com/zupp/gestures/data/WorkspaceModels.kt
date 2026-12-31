@@ -58,13 +58,18 @@ data class HomePage(
 
     /**
      * Maps every cell covered by a [HomeItem.Widget] (including its anchor cell) to the
-     * widget's anchor cell index. Empty when the page has no widgets.
+     * widget's anchor cell index. Empty when the page has no widgets. Pass [ignoreItemId] to
+     * leave one widget out (used while resizing or moving it).
      */
-    fun widgetOccupiedCells(cols: Int = WORKSPACE_COLS, rows: Int = WORKSPACE_ROWS): Map<Int, Int> {
+    fun widgetOccupiedCells(
+        cols: Int = WORKSPACE_COLS,
+        rows: Int = WORKSPACE_ROWS,
+        ignoreItemId: String? = null,
+    ): Map<Int, Int> {
         val occupied = HashMap<Int, Int>()
         if (cols <= 0 || rows <= 0) return occupied
         cells.forEachIndexed { index, item ->
-            if (item is HomeItem.Widget) {
+            if (item is HomeItem.Widget && item.itemId != ignoreItemId) {
                 val row = index / cols
                 val col = index % cols
                 for (dy in 0 until item.spanYClamped) {
@@ -79,6 +84,66 @@ data class HomePage(
             }
         }
         return occupied
+    }
+
+    /** True when a [spanX]×[spanY] widget can sit at [anchorIndex] without touching other items. */
+    fun areaFreeForWidget(
+        anchorIndex: Int,
+        spanX: Int,
+        spanY: Int,
+        cols: Int = WORKSPACE_COLS,
+        rows: Int = WORKSPACE_ROWS,
+        ignoreItemId: String? = null,
+    ): Boolean {
+        if (cols <= 0 || rows <= 0 || spanX <= 0 || spanY <= 0) return false
+        if (anchorIndex !in cells.indices) return false
+        val col = anchorIndex % cols
+        val row = anchorIndex / cols
+        if (col + spanX > cols || row + spanY > rows) return false
+        val occupied = widgetOccupiedCells(cols, rows, ignoreItemId)
+        for (dy in 0 until spanY) {
+            for (dx in 0 until spanX) {
+                val index = (row + dy) * cols + (col + dx)
+                if (index !in cells.indices) return false
+                if (occupied.containsKey(index)) return false
+                val item = cells[index]
+                if (item != null && item.itemId != ignoreItemId) return false
+                if (item is HomeItem.Widget && item.itemId != ignoreItemId) {
+                    // Anchor cell of another widget.
+                    return false
+                }
+            }
+        }
+        return true
+    }
+
+    /**
+     * Returns this page with the widget [itemId] moved/resized to [anchorIndex] with
+     * [spanX]×[spanY], or null when the widget or the target area is unavailable.
+     */
+    fun resizeWidget(
+        itemId: String,
+        anchorIndex: Int,
+        spanX: Int,
+        spanY: Int,
+        cols: Int = WORKSPACE_COLS,
+        rows: Int = WORKSPACE_ROWS,
+    ): HomePage? {
+        val sourceIndex = cells.indexOfFirst { it is HomeItem.Widget && it.itemId == itemId }
+        if (sourceIndex < 0) return null
+        val widget = cells[sourceIndex] as HomeItem.Widget
+        val safeSpanX = spanX.coerceIn(1, cols)
+        val safeSpanY = spanY.coerceIn(1, rows)
+        if (!areaFreeForWidget(anchorIndex, safeSpanX, safeSpanY, cols, rows, ignoreItemId = itemId)) {
+            return null
+        }
+        if (sourceIndex == anchorIndex && widget.spanXClamped == safeSpanX && widget.spanYClamped == safeSpanY) {
+            return this
+        }
+        val next = cells.toMutableList()
+        next[sourceIndex] = null
+        next[anchorIndex] = widget.copy(spanX = safeSpanX, spanY = safeSpanY)
+        return copy(cells = next)
     }
 }
 
@@ -104,16 +169,25 @@ data class WorkspaceState(
             val normalizedPage = page.normalized(count)
             normalizedPage.copy(
                 id = id,
-                cells = normalizedPage.cells.map { cell ->
-                    if (cell is HomeItem.Folder) {
-                        val apps = cell.apps.distinctBy { it.key }
-                        when (apps.size) {
-                            0 -> null
-                            1 -> HomeItem.App(apps.first())
-                            else -> cell.copy(apps = apps)
+                cells = normalizedPage.cells.mapIndexed { index, cell ->
+                    when {
+                        cell is HomeItem.Folder -> {
+                            val apps = cell.apps.distinctBy { it.key }
+                            when (apps.size) {
+                                0 -> null
+                                1 -> HomeItem.App(apps.first())
+                                else -> cell.copy(apps = apps)
+                            }
                         }
-                    } else {
-                        cell
+                        cell is HomeItem.Widget -> {
+                            val col = index % safeCols
+                            val row = index / safeCols
+                            cell.copy(
+                                spanX = cell.spanXClamped.coerceAtMost(safeCols - col),
+                                spanY = cell.spanYClamped.coerceAtMost(safeRows - row),
+                            )
+                        }
+                        else -> cell
                     }
                 },
             )

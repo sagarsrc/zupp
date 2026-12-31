@@ -1,6 +1,8 @@
 package com.zupp.gestures.ui.home
 
+import android.appwidget.AppWidgetProviderInfo
 import android.view.HapticFeedbackConstants
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
@@ -17,6 +19,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -46,9 +49,11 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +68,7 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -95,6 +101,8 @@ import com.zupp.gestures.data.WORKSPACE_COLS
 import com.zupp.gestures.data.WORKSPACE_ROWS
 import com.zupp.gestures.ui.theme.ZuppColors
 import com.zupp.gestures.widget.WidgetHostRepository
+import com.zupp.gestures.widget.WidgetSizing
+import com.zupp.gestures.widget.WidgetSpanLimits
 import java.util.UUID
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -102,14 +110,50 @@ import kotlinx.coroutines.launch
 
 private const val LongPressMillis = 400L
 
-private data class DragState(
+data class WorkspaceDrag(
     val item: HomeItem,
     val pageId: String,
     val sourceIndex: Int,
     val pointer: Offset,
+    val grabCellX: Int = 0,
+    val grabCellY: Int = 0,
 )
 
-private fun randomToken(): String = UUID.randomUUID().toString().take(8)
+private enum class ResizeHandle(
+    val affectsLeft: Boolean,
+    val affectsRight: Boolean,
+    val affectsTop: Boolean,
+    val affectsBottom: Boolean,
+) {
+    TOP_START(true, false, true, false),
+    TOP_END(false, true, true, false),
+    BOTTOM_START(true, false, false, true),
+    BOTTOM_END(false, true, false, true),
+    LEFT(true, false, false, false),
+    RIGHT(false, true, false, false),
+    TOP(false, false, true, false),
+    BOTTOM(false, false, false, true),
+}
+
+private data class WidgetResizeSession(
+    val pageId: String,
+    val itemId: String,
+    val appWidgetId: Int,
+    val startCol: Int,
+    val startRow: Int,
+    val startSpanX: Int,
+    val startSpanY: Int,
+    val col: Int,
+    val row: Int,
+    val spanX: Int,
+    val spanY: Int,
+    val limits: WidgetSpanLimits,
+    val handle: ResizeHandle,
+    val stepX: Float,
+    val stepY: Float,
+)
+
+internal fun randomToken(): String = UUID.randomUUID().toString().take(8)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -136,78 +180,21 @@ fun Workspace(
     onWorkspaceChange: (List<HomePage>) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
     onRemoveWidget: (HomeItem.Widget) -> Unit,
+    dragState: MutableState<WorkspaceDrag?>,
+    onDropDrag: () -> Unit,
     wallpaperEnabled: Boolean = false,
     labelShadowStrength: Float = 0.8f,
     logoOnlyHome: Boolean = false,
     modifier: Modifier = Modifier,
     dropRegistry: HomeDropRegistry? = null,
 ) {
-    val dragState = remember { mutableStateOf<DragState?>(null) }
+    val resizeState = remember { mutableStateOf<WidgetResizeSession?>(null) }
     val cellBounds = remember { mutableStateMapOf<String, Rect>() }
-    val removeBounds = remember { mutableStateMapOf<String, Rect>() }
-    val areaRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
     val pagesState = rememberUpdatedState(pages)
     val changeState = rememberUpdatedState(onWorkspaceChange)
-
-    fun applyDrop(state: DragState) {
-        val currentPages = pagesState.value
-        val page = currentPages.firstOrNull { it.id == state.pageId } ?: return
-        val cells = page.cells
-        val srcIndex = state.sourceIndex
-        if (srcIndex !in cells.indices) return
-        val dragged = cells[srcIndex] ?: return
-        val pointer = state.pointer
-        val overRemove = removeBounds["remove"]?.contains(pointer) == true
-        val targetIndex: Int = if (overRemove) {
-            -1
-        } else {
-            (0 until (gridCols * gridRows)).firstOrNull { idx ->
-                idx != srcIndex && (cellBounds["${page.id}#$idx"]?.contains(pointer) == true)
-            } ?: return
-        }
-
-        val newCells = cells.toMutableList()
-        when {
-            targetIndex == -1 -> newCells[srcIndex] = null
-            else -> {
-                val target = newCells.getOrNull(targetIndex)
-                when {
-                    target == null -> {
-                        newCells[targetIndex] = dragged
-                        newCells[srcIndex] = null
-                    }
-                    dragged is HomeItem.App && target is HomeItem.App -> {
-                        val folder = HomeItem.Folder(
-                            itemId = "folder-${randomToken()}",
-                            name = "Folder",
-                            apps = listOf(target.ref, dragged.ref),
-                        )
-                        newCells[targetIndex] = folder
-                        newCells[srcIndex] = null
-                    }
-                    dragged is HomeItem.App && target is HomeItem.Folder -> {
-                        val already = target.apps.any { it.key == dragged.ref.key }
-                        newCells[targetIndex] =
-                            if (already) target else target.copy(apps = target.apps + dragged.ref)
-                        newCells[srcIndex] = null
-                    }
-                    dragged is HomeItem.Folder && target is HomeItem.App -> {
-                        newCells[targetIndex] = dragged
-                        newCells[srcIndex] = target
-                    }
-                    dragged is HomeItem.Folder && target is HomeItem.Folder -> {
-                        newCells[targetIndex] = dragged
-                        newCells[srcIndex] = target
-                    }
-                    else -> {}
-                }
-            }
-        }
-        val newPages = currentPages.map { p ->
-            if (p.id == page.id) p.copy(cells = newCells.toList()) else p
-        }
-        if (newPages != currentPages) changeState.value(newPages)
-    }
+    val dropDrag = rememberUpdatedState(onDropDrag)
+    val context = LocalContext.current
+    val widgetHost = remember(context) { WidgetHostRepository.get(context.applicationContext) }
 
     fun removeItem(page: HomePage, index: Int) {
         val item = page.cells.getOrNull(index) ?: return
@@ -243,22 +230,29 @@ fun Workspace(
         Box(
             modifier = Modifier
                 .weight(1f)
-                .fillMaxWidth()
-                .onGloballyPositioned { areaRef[0] = it },
+                .fillMaxWidth(),
         ) {
             run {
-                val page = pages.getOrNull(pageIndex.coerceIn(0, (pages.size - 1).coerceAtLeast(0)))
-                    ?: pages.firstOrNull()
+                val resize = resizeState.value
+                val effectivePages = remember(pages, resize, gridCols, gridRows) {
+                    if (resize == null) pages
+                    else pages.map { p ->
+                        if (p.id != resize.pageId) p
+                        else p.resizeWidget(
+                            itemId = resize.itemId,
+                            anchorIndex = resize.row * gridCols + resize.col,
+                            spanX = resize.spanX,
+                            spanY = resize.spanY,
+                            cols = gridCols,
+                            rows = gridRows,
+                        ) ?: p
+                    }
+                }
+                val page = effectivePages
+                    .getOrNull(pageIndex.coerceIn(0, (effectivePages.size - 1).coerceAtLeast(0)))
+                    ?: effectivePages.firstOrNull()
                     ?: return@run
                 val cells = page.cells
-                val drag = dragState.value
-                val hovered = if (drag != null && drag.pageId == page.id) {
-                    (0 until (gridCols * gridRows)).firstOrNull { idx ->
-                        idx != drag.sourceIndex && cellBounds["${page.id}#$idx"]?.contains(drag.pointer) == true
-                    }
-                } else {
-                    null
-                }
                 val occupied = remember(cells, gridCols, gridRows) { page.widgetOccupiedCells(gridCols, gridRows) }
                 BoxWithConstraints(
                     modifier = Modifier
@@ -268,38 +262,140 @@ fun Workspace(
                     val gap = 4.dp
                     val cellW = (maxWidth - gap * (gridCols - 1)) / gridCols
                     val cellH = (maxHeight - gap * (gridRows - 1)) / gridRows
+                    val density = LocalDensity.current
+                    val cellWpx = with(density) { cellW.toPx() }
+                    val cellHpx = with(density) { cellH.toPx() }
+                    val gapPx = with(density) { gap.toPx() }
+                    val stepXpx = cellWpx + gapPx
+                    val stepYpx = cellHpx + gapPx
+                    LaunchedEffect(cellWpx, cellHpx, gapPx) {
+                        widgetHost.updateCellMetrics(cellWpx, cellHpx, gapPx)
+                    }
+
+                    fun startResize(
+                        handle: ResizeHandle,
+                        item: HomeItem.Widget,
+                        index: Int,
+                        spanX: Int,
+                        spanY: Int,
+                        limits: WidgetSpanLimits,
+                    ) {
+                        val startCol = index % gridCols
+                        val startRow = index / gridCols
+                        resizeState.value = WidgetResizeSession(
+                            pageId = page.id,
+                            itemId = item.itemId,
+                            appWidgetId = item.appWidgetId,
+                            startCol = startCol,
+                            startRow = startRow,
+                            startSpanX = spanX,
+                            startSpanY = spanY,
+                            col = startCol,
+                            row = startRow,
+                            spanX = spanX,
+                            spanY = spanY,
+                            limits = limits,
+                            handle = handle,
+                            stepX = stepXpx.coerceAtLeast(1f),
+                            stepY = stepYpx.coerceAtLeast(1f),
+                        )
+                    }
+
+                    fun dragResize(delta: Offset) {
+                        val s = resizeState.value ?: return
+                        val originalPage = pagesState.value.firstOrNull { it.id == s.pageId } ?: return
+                        val dxCells = (delta.x / s.stepX).roundToInt()
+                        val dyCells = (delta.y / s.stepY).roundToInt()
+                        val (newCol, newSpanX) = if (
+                            s.limits.resizeHorizontal &&
+                            (s.handle.affectsLeft || s.handle.affectsRight)
+                        ) {
+                            WidgetSizing.resizeAxis(
+                                startStart = s.startCol,
+                                startSpan = s.startSpanX,
+                                deltaCells = dxCells,
+                                minSpan = s.limits.minSpanX,
+                                maxSpan = s.limits.maxSpanX,
+                                gridCells = gridCols,
+                                affectsStart = s.handle.affectsLeft,
+                            )
+                        } else {
+                            s.startCol to s.startSpanX
+                        }
+                        val (newRow, newSpanY) = if (
+                            s.limits.resizeVertical &&
+                            (s.handle.affectsTop || s.handle.affectsBottom)
+                        ) {
+                            WidgetSizing.resizeAxis(
+                                startStart = s.startRow,
+                                startSpan = s.startSpanY,
+                                deltaCells = dyCells,
+                                minSpan = s.limits.minSpanY,
+                                maxSpan = s.limits.maxSpanY,
+                                gridCells = gridRows,
+                                affectsStart = s.handle.affectsTop,
+                            )
+                        } else {
+                            s.startRow to s.startSpanY
+                        }
+                        val anchor = newRow * gridCols + newCol
+                        if (!originalPage.areaFreeForWidget(
+                                anchor,
+                                newSpanX,
+                                newSpanY,
+                                gridCols,
+                                gridRows,
+                                ignoreItemId = s.itemId,
+                            )
+                        ) {
+                            return
+                        }
+                        if (newCol != s.col || newRow != s.row || newSpanX != s.spanX || newSpanY != s.spanY) {
+                            resizeState.value = s.copy(
+                                col = newCol,
+                                row = newRow,
+                                spanX = newSpanX,
+                                spanY = newSpanY,
+                            )
+                        }
+                    }
+
+                    fun endResize() {
+                        val s = resizeState.value ?: return
+                        resizeState.value = null
+                        if (s.col == s.startCol && s.row == s.startRow &&
+                            s.spanX == s.startSpanX && s.spanY == s.startSpanY
+                        ) {
+                            return
+                        }
+                        val currentPages = pagesState.value
+                        val anchor = s.row * gridCols + s.col
+                        val newPages = currentPages.map { p ->
+                            if (p.id != s.pageId) p
+                            else p.resizeWidget(s.itemId, anchor, s.spanX, s.spanY, gridCols, gridRows) ?: p
+                        }
+                        if (newPages != currentPages) changeState.value(newPages)
+                    }
+
+                    // Non-widget cells (apps, folders, empty drop targets).
                     for (row in 0 until gridRows) {
                         for (col in 0 until gridCols) {
                             val index = row * gridCols + col
-                            val anchor = occupied[index]
-                            if (anchor != null && anchor != index) continue
+                            if (occupied.containsKey(index)) continue
                             val item = cells.getOrNull(index)
-                            val spanX = (item as? HomeItem.Widget)?.spanXClamped ?: 1
-                            val spanY = (item as? HomeItem.Widget)?.spanYClamped ?: 1
-                            val w = cellW * spanX + gap * (spanX - 1)
-                            val h = cellH * spanY + gap * (spanY - 1)
+                            if (item is HomeItem.Widget) continue
                             val x = cellW * col + gap * col
                             val y = cellH * row + gap * row
-                            val key = "${page.id}#$index"
+                            val boundsKey = "${page.id}#$index"
                             Box(
                                 modifier = Modifier
                                     .offset(x, y)
-                                    .size(w, h)
+                                    .size(cellW, cellH)
                                     .onGloballyPositioned { coords ->
                                         val r = coords.boundsInRoot()
-                                        if (cellBounds[key] != r) cellBounds[key] = r
+                                        if (cellBounds[boundsKey] != r) cellBounds[boundsKey] = r
                                         dropRegistry?.update(page.id, index, r)
-                                    }
-                                    .then(
-                                        if (hovered == index) {
-                                            Modifier
-                                                .clip(RoundedCornerShape(22.dp))
-                                                .background(ZuppColors.Accent.copy(alpha = 0.10f))
-                                                .border(1.dp, ZuppColors.Accent.copy(alpha = 0.55f), RoundedCornerShape(22.dp))
-                                        } else {
-                                            Modifier
-                                        }
-                                    ),
+                                    },
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (item != null) {
@@ -322,12 +418,11 @@ fun Workspace(
                                         onPaneDrag = onPaneDrag,
                                         onPaneDragEnd = onPaneDragEnd,
                                         onOpenFolder = onOpenFolder,
-                                        onRemoveWidget = onRemoveWidget,
                                         wallpaperEnabled = wallpaperEnabled,
                                         labelShadowStrength = labelShadowStrength,
                                         logoOnlyHome = logoOnlyHome,
                                         onDragStart = { pos ->
-                                            dragState.value = DragState(item, page.id, index, pos)
+                                            dragState.value = WorkspaceDrag(item, page.id, index, pos)
                                         },
                                         onDragMove = { pos ->
                                             val cur = dragState.value
@@ -335,79 +430,231 @@ fun Workspace(
                                                 dragState.value = cur.copy(pointer = pos)
                                             }
                                         },
-                                        onDragEnd = {
-                                            val finished = dragState.value
-                                            dragState.value = null
-                                            if (finished != null) applyDrop(finished)
-                                        },
+                                        onDragEnd = { dropDrag.value() },
                                         onDragCancel = { dragState.value = null },
                                     )
                                 }
                             }
                         }
                     }
+
+                    // Widgets live in a keyed layer so resizing from any edge keeps the same
+                    // AppWidgetHostView alive (no re-inflate / layout flicker).
+                    for (index in cells.indices) {
+                        val item = cells.getOrNull(index) as? HomeItem.Widget ?: continue
+                        val col = index % gridCols
+                        val row = index / gridCols
+                        val spanX = item.spanXClamped.coerceIn(1, gridCols - col)
+                        val spanY = item.spanYClamped.coerceIn(1, gridRows - row)
+                        val w = cellW * spanX + gap * (spanX - 1)
+                        val h = cellH * spanY + gap * (spanY - 1)
+                        val x = cellW * col + gap * col
+                        val y = cellH * row + gap * row
+                        val boundsKey = "${page.id}#$index"
+                        key(page.id, item.itemId) {
+                            val info = remember(item.appWidgetId) { widgetHost.providerInfo(item.appWidgetId) }
+                            val limits = remember(info, cellWpx, cellHpx, gapPx, gridCols, gridRows) {
+                                if (info == null) {
+                                    WidgetSpanLimits(
+                                        defaultSpanX = spanX,
+                                        defaultSpanY = spanY,
+                                        minSpanX = spanX,
+                                        minSpanY = spanY,
+                                        maxSpanX = spanX,
+                                        maxSpanY = spanY,
+                                        resizeHorizontal = false,
+                                        resizeVertical = false,
+                                    )
+                                } else {
+                                    WidgetSizing.limits(info, gridCols, gridRows, cellWpx, cellHpx, gapPx)
+                                }
+                            }
+                            val resizingThis = resizeState.value?.itemId == item.itemId
+                            Box(
+                                modifier = Modifier
+                                    .offset(x, y)
+                                    .size(w, h)
+                                    .onGloballyPositioned { coords ->
+                                        val r = coords.boundsInRoot()
+                                        if (cellBounds[boundsKey] != r) cellBounds[boundsKey] = r
+                                        dropRegistry?.update(page.id, index, r)
+                                    },
+                            ) {
+                                WidgetCell(
+                                    item = item,
+                                    info = info,
+                                    limits = limits,
+                                    editMode = editMode,
+                                    isResizing = resizingThis,
+                                    onRemove = { onRemoveWidget(item) },
+                                    onEnterEdit = onEnterEdit,
+                                    onDragStart = { pos ->
+                                        val rect = cellBounds["${page.id}#$index"]
+                                        val grabX = if (rect != null) {
+                                            (((pos.x - rect.left) / stepXpx).toInt())
+                                                .coerceIn(0, (spanX - 1).coerceAtLeast(0))
+                                        } else 0
+                                        val grabY = if (rect != null) {
+                                            (((pos.y - rect.top) / stepYpx).toInt())
+                                                .coerceIn(0, (spanY - 1).coerceAtLeast(0))
+                                        } else 0
+                                        dragState.value = WorkspaceDrag(
+                                            item = item,
+                                            pageId = page.id,
+                                            sourceIndex = index,
+                                            pointer = pos,
+                                            grabCellX = grabX,
+                                            grabCellY = grabY,
+                                        )
+                                    },
+                                    onDragMove = { pos ->
+                                        val cur = dragState.value
+                                        if (cur != null && cur.pageId == page.id && cur.sourceIndex == index) {
+                                            dragState.value = cur.copy(pointer = pos)
+                                        }
+                                    },
+                                    onDragEnd = { dropDrag.value() },
+                                    onDragCancel = { dragState.value = null },
+                                    onResizeStart = { handle ->
+                                        startResize(handle, item, index, spanX, spanY, limits)
+                                    },
+                                    onResizeDrag = { delta -> dragResize(delta) },
+                                    onResizeEnd = { endResize() },
+                                    onResizeCancel = { resizeState.value = null },
+                                )
+                            }
+                        }
+                    }
                 }
             }
 
-            val drag = dragState.value
-            if (drag != null) {
-                val hoveredRemove = removeBounds["remove"]?.contains(drag.pointer) == true
-                Row(
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 6.dp)
-                        .onGloballyPositioned { coords ->
-                            val r = coords.boundsInRoot()
-                            if (removeBounds["remove"] != r) removeBounds["remove"] = r
-                        }
-                        .clip(RoundedCornerShape(50))
-                        .background(if (hoveredRemove) ZuppColors.Danger else ZuppColors.Panel)
-                        .border(1.dp, ZuppColors.Danger, RoundedCornerShape(50))
-                        .padding(horizontal = 11.dp, vertical = 5.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    val fg = if (hoveredRemove) Color(0xFF2A0606) else ZuppColors.Danger
-                    Icon(
-                        imageVector = Icons.Rounded.DeleteOutline,
-                        contentDescription = null,
-                        tint = fg,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = "Remove",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = fg,
-                    )
-                }
+        }
+    }
+}
 
-                val origin = areaRef[0]?.positionInRoot() ?: Offset.Zero
-                val tilePx = with(LocalDensity.current) { 52.dp.toPx() }
-                val rel = drag.pointer - origin
+@Composable
+internal fun WorkspaceDragOverlay(
+    dragState: State<WorkspaceDrag?>,
+    removeBounds: MutableMap<String, Rect>,
+    originProvider: () -> Offset,
+    stripWidthPx: Float,
+    stripHeightPx: Float,
+    gridCols: Int,
+    gridRows: Int,
+    targetAllowed: (WorkspaceDrag, Int, Int, Int) -> Boolean,
+    appsByKey: Map<String, AppInfo>,
+    themedIcons: Boolean,
+    wallpaperEnabled: Boolean,
+    labelShadowStrength: Float,
+    logoOnlyHome: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val drag = dragState.value
+    val density = LocalDensity.current
+    val gapPx = with(density) { 4.dp.toPx() }
+    val origin = originProvider()
+    val tilePx = with(density) { 52.dp.toPx() }
+    Box(modifier = modifier.fillMaxSize()) {
+        if (drag != null) {
+            val gridLeft = with(density) { 16.dp.toPx() }
+            val gridTop = with(density) { 68.dp.toPx() }
+            val gridW = (stripWidthPx - with(density) { 32.dp.toPx() }).coerceAtLeast(1f)
+            val gridH = (stripHeightPx - with(density) { 74.dp.toPx() }).coerceAtLeast(1f)
+            val local = drag.pointer - origin
+            val overRemove = removeBounds["remove"]?.contains(drag.pointer) == true
+            val cellW = (gridW - gapPx * (gridCols - 1)) / gridCols
+            val cellH = (gridH - gapPx * (gridRows - 1)) / gridRows
+            val stepX = cellW + gapPx
+            val stepY = cellH + gapPx
+            var highlight: Rect? = null
+            if (!overRemove && local.x in 0f..gridW && local.y in 0f..gridH) {
+                val pointerCol = (local.x / stepX).toInt().coerceIn(0, gridCols - 1)
+                val pointerRow = (local.y / stepY).toInt().coerceIn(0, gridRows - 1)
+                val item = drag.item
+                if (item is HomeItem.Widget) {
+                    val spanX = item.spanXClamped.coerceIn(1, gridCols)
+                    val spanY = item.spanYClamped.coerceIn(1, gridRows)
+                    val col = (pointerCol - drag.grabCellX).coerceIn(0, gridCols - spanX)
+                    val row = (pointerRow - drag.grabCellY).coerceIn(0, gridRows - spanY)
+                    val anchor = row * gridCols + col
+                    if (targetAllowed(drag, anchor, spanX, spanY)) {
+                        val x = gridLeft + col * stepX
+                        val y = gridTop + row * stepY
+                        val w = cellW * spanX + gapPx * (spanX - 1)
+                        val h = cellH * spanY + gapPx * (spanY - 1)
+                        highlight = Rect(x, y, x + w, y + h)
+                    }
+                } else {
+                    val anchor = pointerRow * gridCols + pointerCol
+                    if (targetAllowed(drag, anchor, 1, 1)) {
+                        val x = gridLeft + pointerCol * stepX
+                        val y = gridTop + pointerRow * stepY
+                        highlight = Rect(x, y, x + cellW, y + cellH)
+                    }
+                }
+            }
+            highlight?.let { hr ->
                 Box(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (rel.x - tilePx / 2f).roundToInt(),
-                                (rel.y - tilePx / 2f).roundToInt(),
-                            )
-                        }
-                        .graphicsLayer {
-                            scaleX = 1.08f
-                            scaleY = 1.08f
-                            alpha = 0.94f
-                            shadowElevation = 16f
-                        },
-                ) {
-                    DragPreview(
-                        item = drag.item,
-                        appsByKey = appsByKey,
-                        themedIcons = themedIcons,
-                        wallpaperEnabled = wallpaperEnabled,
-                        labelShadowStrength = labelShadowStrength,
-                        logoOnlyHome = logoOnlyHome,
-                    )
-                }
+                        .offset(with(density) { hr.left.toDp() }, with(density) { hr.top.toDp() })
+                        .size(with(density) { hr.width.toDp() }, with(density) { hr.height.toDp() })
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(ZuppColors.Accent.copy(alpha = 0.12f))
+                        .border(1.5.dp, ZuppColors.Accent.copy(alpha = 0.65f), RoundedCornerShape(22.dp)),
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 6.dp)
+                    .onGloballyPositioned { coords ->
+                        val r = coords.boundsInRoot()
+                        if (removeBounds["remove"] != r) removeBounds["remove"] = r
+                    }
+                    .clip(RoundedCornerShape(50))
+                    .background(if (overRemove) ZuppColors.Danger else ZuppColors.Panel)
+                    .border(1.dp, ZuppColors.Danger, RoundedCornerShape(50))
+                    .padding(horizontal = 11.dp, vertical = 5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                val fg = if (overRemove) Color(0xFF2A0606) else ZuppColors.Danger
+                Icon(
+                    imageVector = Icons.Rounded.DeleteOutline,
+                    contentDescription = null,
+                    tint = fg,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "Remove",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = fg,
+                )
+            }
+            val rel = drag.pointer - origin
+            Box(
+                modifier = Modifier
+                    .offset {
+                        IntOffset(
+                            (rel.x - tilePx / 2f).roundToInt(),
+                            (rel.y - tilePx / 2f).roundToInt(),
+                        )
+                    }
+                    .graphicsLayer {
+                        scaleX = 1.08f
+                        scaleY = 1.08f
+                        alpha = 0.94f
+                        shadowElevation = 16f
+                    },
+            ) {
+                DragPreview(
+                    item = drag.item,
+                    appsByKey = appsByKey,
+                    themedIcons = themedIcons,
+                    wallpaperEnabled = wallpaperEnabled,
+                    labelShadowStrength = labelShadowStrength,
+                    logoOnlyHome = logoOnlyHome,
+                )
             }
         }
     }
@@ -433,7 +680,6 @@ private fun WorkspaceCell(
     onPaneDrag: (Float) -> Unit,
     onPaneDragEnd: (Float, Float) -> Unit,
     onOpenFolder: (HomePage, HomeItem.Folder) -> Unit,
-    onRemoveWidget: (HomeItem.Widget) -> Unit,
     wallpaperEnabled: Boolean = false,
     labelShadowStrength: Float = 0.8f,
     logoOnlyHome: Boolean = false,
@@ -583,117 +829,303 @@ private fun WorkspaceCell(
                 }
             }
         }
-        is HomeItem.Widget -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                WidgetCell(
-                    item = item,
-                    editMode = editMode,
-                    onRemove = { onRemoveWidget(item) },
-                    onEnterEdit = onEnterEdit,
-                )
-                if (editMode) {
-                    RemoveBadge(
-                        onClick = { onRemoveWidget(item) },
-                        modifier = Modifier.align(Alignment.TopStart).offset(x = 6.dp, y = 6.dp),
-                    )
-                }
-            }
-        }
+        is HomeItem.Widget -> Unit
     }
 }
 
 @Composable
 private fun WidgetCell(
     item: HomeItem.Widget,
+    info: AppWidgetProviderInfo?,
+    limits: WidgetSpanLimits,
     editMode: Boolean,
+    isResizing: Boolean,
     onRemove: () -> Unit,
     onEnterEdit: () -> Unit,
+    onDragStart: (Offset) -> Unit,
+    onDragMove: (Offset) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    onResizeStart: (ResizeHandle) -> Unit,
+    onResizeDrag: (Offset) -> Unit,
+    onResizeEnd: () -> Unit,
+    onResizeCancel: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
-    val host = remember(context) { WidgetHostRepository.get(context) }
+    val view = LocalView.current
+    val host = remember(context) { WidgetHostRepository.get(context.applicationContext) }
     val density = LocalDensity.current
-    var confirmRemove by remember { mutableStateOf(false) }
-    var lastWidth by remember(item.appWidgetId) { mutableStateOf(0) }
-    var lastHeight by remember(item.appWidgetId) { mutableStateOf(0) }
-    val info = remember(item.appWidgetId) { host.providerInfo(item.appWidgetId) }
+    val overlayCoords = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val shape = RoundedCornerShape(24.dp)
+    val dragStartState = rememberUpdatedState(onDragStart)
+    val dragMoveState = rememberUpdatedState(onDragMove)
+    val dragEndState = rememberUpdatedState(onDragEnd)
+    val dragCancelState = rememberUpdatedState(onDragCancel)
+    val enterEditState = rememberUpdatedState(onEnterEdit)
+
+    Box(modifier = modifier.fillMaxSize()) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(shape)
+                .then(
+                    if (editMode) {
+                        Modifier
+                            .background(ZuppColors.Panel.copy(alpha = 0.28f))
+                            .border(
+                                width = if (isResizing) 2.dp else 1.dp,
+                                color = if (isResizing) ZuppColors.Accent else ZuppColors.StrokeStrong,
+                                shape = shape,
+                            )
+                    } else {
+                        Modifier
+                    }
+                )
+                .then(
+                    if (!editMode) {
+                        Modifier.pointerInput(item.itemId) {
+                            val holdMs = 500L
+                            awaitPointerEventScope {
+                                var downTime = 0L
+                                var start = Offset.Zero
+                                var fired = false
+                                while (true) {
+                                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                                    val change = event.changes.firstOrNull() ?: continue
+                                    if (change.pressed && downTime == 0L) {
+                                        downTime = change.uptimeMillis
+                                        start = change.position
+                                        fired = false
+                                    } else if (change.pressed && !fired) {
+                                        if (change.uptimeMillis - downTime >= holdMs &&
+                                            (change.position - start).getDistance() < 24.dp.toPx()
+                                        ) {
+                                            fired = true
+                                            try {
+                                                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                                            } catch (_: RuntimeException) {
+                                                // Feedback is optional.
+                                            }
+                                            enterEditState.value()
+                                        }
+                                    } else if (!change.pressed) {
+                                        downTime = 0L
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        Modifier
+                    }
+                )
+                .onGloballyPositioned { coords ->
+                    if (coords.size.width > 0 && coords.size.height > 0) {
+                        val wDp = coords.size.width / density.density
+                        val hDp = coords.size.height / density.density
+                        host.updateSize(item.appWidgetId, wDp, hDp)
+                    }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
+            if (info == null) {
+                Text(
+                    text = "Widget unavailable · remove in edit mode",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ZuppColors.Muted,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier.padding(12.dp),
+                )
+            } else {
+                AndroidView(
+                    factory = { host.createView(item.appWidgetId, info) },
+                    modifier = Modifier.fillMaxSize(),
+                )
+            }
+        }
+
+        if (editMode) {
+            // Transparent overlay so widget content cannot steal edit-mode move gestures.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .onGloballyPositioned { overlayCoords[0] = it }
+                    .pointerInput(item.itemId) {
+                        awaitEachGesture {
+                            val down = awaitFirstDown()
+                            down.consume()
+                            val startRoot = overlayCoords[0]?.localToRoot(down.position) ?: down.position
+                            val slop = viewConfiguration.touchSlop
+                            var started = false
+                            var ended = false
+                            try {
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                                    change.consume()
+                                    val root = overlayCoords[0]?.localToRoot(change.position) ?: change.position
+                                    if (!started && (root - startRoot).getDistance() >= slop) {
+                                        started = true
+                                        dragStartState.value(startRoot)
+                                    }
+                                    if (started) {
+                                        if (change.pressed) {
+                                            dragMoveState.value(root)
+                                        } else {
+                                            ended = true
+                                            dragEndState.value()
+                                            break
+                                        }
+                                    } else if (!change.pressed) {
+                                        break
+                                    }
+                                }
+                            } finally {
+                                if (started && !ended) dragCancelState.value()
+                            }
+                        }
+                    },
+            )
+
+            val handles = when {
+                limits.resizeHorizontal && limits.resizeVertical -> listOf(
+                    ResizeHandle.TOP_START,
+                    ResizeHandle.TOP_END,
+                    ResizeHandle.BOTTOM_START,
+                    ResizeHandle.BOTTOM_END,
+                )
+                limits.resizeHorizontal -> listOf(ResizeHandle.LEFT, ResizeHandle.RIGHT)
+                limits.resizeVertical -> listOf(ResizeHandle.TOP, ResizeHandle.BOTTOM)
+                else -> emptyList()
+            }
+            handles.forEach { handle ->
+                WidgetResizeHandle(
+                    handle = handle,
+                    onStart = { onResizeStart(handle) },
+                    onDrag = onResizeDrag,
+                    onEnd = onResizeEnd,
+                    onCancel = onResizeCancel,
+                    modifier = Modifier
+                        .align(handle.alignment())
+                        .offset(handle.offsetX(), handle.offsetY()),
+                )
+            }
+
+            val badgeModifier = if (limits.resizeHorizontal) {
+                Modifier.align(Alignment.TopCenter).offset(y = 6.dp)
+            } else {
+                Modifier.align(Alignment.TopStart).offset(x = 6.dp, y = 6.dp)
+            }
+            RemoveBadge(onClick = onRemove, modifier = badgeModifier)
+        }
+    }
+}
+
+private fun ResizeHandle.alignment(): Alignment = when (this) {
+    ResizeHandle.TOP_START -> Alignment.TopStart
+    ResizeHandle.TOP_END -> Alignment.TopEnd
+    ResizeHandle.BOTTOM_START -> Alignment.BottomStart
+    ResizeHandle.BOTTOM_END -> Alignment.BottomEnd
+    ResizeHandle.LEFT -> Alignment.CenterStart
+    ResizeHandle.RIGHT -> Alignment.CenterEnd
+    ResizeHandle.TOP -> Alignment.TopCenter
+    ResizeHandle.BOTTOM -> Alignment.BottomCenter
+}
+
+private fun ResizeHandle.offsetX(): Dp = when (this) {
+    ResizeHandle.TOP_START, ResizeHandle.BOTTOM_START, ResizeHandle.LEFT -> (-8).dp
+    ResizeHandle.TOP_END, ResizeHandle.BOTTOM_END, ResizeHandle.RIGHT -> 8.dp
+    ResizeHandle.TOP, ResizeHandle.BOTTOM -> 0.dp
+}
+
+private fun ResizeHandle.offsetY(): Dp = when (this) {
+    ResizeHandle.TOP_START, ResizeHandle.TOP_END, ResizeHandle.TOP -> (-8).dp
+    ResizeHandle.BOTTOM_START, ResizeHandle.BOTTOM_END, ResizeHandle.BOTTOM -> 8.dp
+    ResizeHandle.LEFT, ResizeHandle.RIGHT -> 0.dp
+}
+
+@Composable
+private fun WidgetResizeHandle(
+    handle: ResizeHandle,
+    onStart: () -> Unit,
+    onDrag: (Offset) -> Unit,
+    onEnd: () -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val coordsRef = remember { arrayOfNulls<LayoutCoordinates>(1) }
+    val startState = rememberUpdatedState(onStart)
+    val dragState = rememberUpdatedState(onDrag)
+    val endState = rememberUpdatedState(onEnd)
+    val cancelState = rememberUpdatedState(onCancel)
     Box(
         modifier = modifier
-            .fillMaxSize()
-            .clip(RoundedCornerShape(20.dp))
-            .background(ZuppColors.Panel)
-            .border(1.dp, ZuppColors.Stroke, RoundedCornerShape(20.dp))
-            .onGloballyPositioned { coords ->
-                val w = with(density) { coords.size.width.toDp().value.roundToInt() }
-                val h = with(density) { coords.size.height.toDp().value.roundToInt() }
-                if (w > 0 && h > 0 && (w != lastWidth || h != lastHeight)) {
-                    lastWidth = w
-                    lastHeight = h
-                    host.updateSize(item.appWidgetId, w, h)
-                }
-            }
-            .pointerInput(item.itemId) {
-                val holdMs = 700L
-                awaitPointerEventScope {
-                    var downTime = 0L
-                    var start = Offset.Zero
-                    var fired = false
-                    while (true) {
-                        val event = awaitPointerEvent(PointerEventPass.Initial)
-                        val change = event.changes.firstOrNull() ?: continue
-                        if (change.pressed && downTime == 0L) {
-                            downTime = change.uptimeMillis
-                            start = change.position
-                            fired = false
-                        } else if (change.pressed && !fired) {
-                            if (change.uptimeMillis - downTime >= holdMs &&
-                                (change.position - start).getDistance() < 24.dp.toPx() &&
-                                !editMode
-                            ) {
-                                fired = true
-                                onEnterEdit()
+            .size(38.dp)
+            .systemGestureExclusion()
+            .onGloballyPositioned { coordsRef[0] = it }
+            .pointerInput(handle) {
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    down.consume()
+                    val startRoot = coordsRef[0]?.localToRoot(down.position) ?: down.position
+                    startState.value()
+                    var ended = false
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            change.consume()
+                            val root = coordsRef[0]?.localToRoot(change.position) ?: change.position
+                            if (change.pressed) {
+                                dragState.value(root - startRoot)
+                            } else {
+                                ended = true
+                                endState.value()
+                                break
                             }
-                        } else if (!change.pressed) {
-                            downTime = 0L
                         }
+                    } finally {
+                        if (!ended) cancelState.value()
                     }
                 }
             },
         contentAlignment = Alignment.Center,
     ) {
-        if (info == null) {
-            Text(
-                text = "Widget unavailable · hold to remove",
-                style = MaterialTheme.typography.bodySmall,
-                color = ZuppColors.Muted,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(12.dp),
-            )
-        } else {
-            AndroidView(
-                factory = { host.createView(item.appWidgetId, info) },
-                modifier = Modifier.fillMaxSize(),
-            )
+        Canvas(Modifier.size(18.dp)) {
+            val stroke = 2.5.dp.toPx()
+            val len = size.minDimension * 0.55f
+            val color = ZuppColors.Accent
+            when (handle) {
+                ResizeHandle.TOP_START -> {
+                    drawLine(color, Offset(0f, 0f), Offset(len, 0f), stroke, StrokeCap.Round)
+                    drawLine(color, Offset(0f, 0f), Offset(0f, len), stroke, StrokeCap.Round)
+                }
+                ResizeHandle.TOP_END -> {
+                    drawLine(color, Offset(size.width, 0f), Offset(size.width - len, 0f), stroke, StrokeCap.Round)
+                    drawLine(color, Offset(size.width, 0f), Offset(size.width, len), stroke, StrokeCap.Round)
+                }
+                ResizeHandle.BOTTOM_START -> {
+                    drawLine(color, Offset(0f, size.height), Offset(len, size.height), stroke, StrokeCap.Round)
+                    drawLine(color, Offset(0f, size.height), Offset(0f, size.height - len), stroke, StrokeCap.Round)
+                }
+                ResizeHandle.BOTTOM_END -> {
+                    drawLine(color, Offset(size.width, size.height), Offset(size.width - len, size.height), stroke, StrokeCap.Round)
+                    drawLine(color, Offset(size.width, size.height), Offset(size.width, size.height - len), stroke, StrokeCap.Round)
+                }
+                ResizeHandle.LEFT -> {
+                    drawLine(color, Offset(0f, size.height * 0.2f), Offset(0f, size.height * 0.8f), stroke, StrokeCap.Round)
+                }
+                ResizeHandle.RIGHT -> {
+                    drawLine(color, Offset(size.width, size.height * 0.2f), Offset(size.width, size.height * 0.8f), stroke, StrokeCap.Round)
+                }
+                ResizeHandle.TOP -> {
+                    drawLine(color, Offset(size.width * 0.2f, 0f), Offset(size.width * 0.8f, 0f), stroke, StrokeCap.Round)
+                }
+                ResizeHandle.BOTTOM -> {
+                    drawLine(color, Offset(size.width * 0.2f, size.height), Offset(size.width * 0.8f, size.height), stroke, StrokeCap.Round)
+                }
+            }
         }
-    }
-    if (confirmRemove) {
-        AlertDialog(
-            onDismissRequest = { confirmRemove = false },
-            containerColor = ZuppColors.Panel,
-            titleContentColor = ZuppColors.Text,
-            textContentColor = ZuppColors.Muted,
-            title = { Text("Remove widget?") },
-            text = { Text("Removes this widget from the pane.") },
-            confirmButton = {
-                TextButton(onClick = {
-                    confirmRemove = false
-                    onRemove()
-                }) { Text("Remove", color = ZuppColors.Danger) }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmRemove = false }) { Text("Cancel", color = ZuppColors.Muted) }
-            },
-        )
     }
 }
 

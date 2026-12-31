@@ -48,19 +48,46 @@ fun AppTile(
     showBadge: Boolean = false,
     labelShadowAlpha: Float = 0f,
     showLabel: Boolean = true,
+    dragKey: Any? = null,
+    onDragStart: ((Offset) -> Unit)? = null,
+    onDragMove: ((Offset) -> Unit)? = null,
+    onDragEnd: ((Offset) -> Unit)? = null,
+    onDragCancel: (() -> Unit)? = null,
 ) {
     val label = app.label.trim().ifEmpty { app.packageName.ifBlank { app.activityName } }
+    val gestureModifier = if (
+        dragKey != null &&
+        onDragStart != null &&
+        onDragMove != null &&
+        onDragEnd != null &&
+        onDragCancel != null
+    ) {
+        modifier.dockTileGestures(
+            key = dragKey,
+            label = label,
+            hapticsEnabled = hapticsEnabled,
+            onTap = onTap,
+            onSwipe = onSwipe,
+            onLongPress = { onLongPress?.invoke() },
+            onDragStart = onDragStart,
+            onDragMove = onDragMove,
+            onDragEnd = onDragEnd,
+            onDragCancel = onDragCancel,
+        )
+    } else {
+        modifier.iconSwipeTarget(
+            onTap,
+            onSwipe,
+            onLongPress = onLongPress,
+            hapticsEnabled = hapticsEnabled,
+        )
+    }
     DockTile(
         label = label,
         tileSize = tileSize,
         labelShadowAlpha = labelShadowAlpha,
         showLabel = showLabel,
-        modifier = modifier.iconSwipeTarget(
-            onTap,
-            onSwipe,
-            onLongPress = onLongPress,
-            hapticsEnabled = hapticsEnabled,
-        ),
+        modifier = gestureModifier,
     ) {
         AppIconImage(app = app, label = label, themedIcons = themedIcons, modifier = Modifier.fillMaxSize())
         if (showBadge) {
